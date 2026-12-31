@@ -16,4 +16,11 @@ ffmpeg -y -loglevel error -i "$IN" -filter_complex \
 ffmpeg -y -loglevel error -i out/demo/pelagos-demo.mp4 -c:v libx264 -crf "${CRF:-24}" -preset slow -tune animation -pix_fmt yuv420p \
     -c:a copy -movflags +faststart "$TO/pelagos-demo.mp4"
 ffmpeg -y -loglevel error -ss "${POSTER:-9.84}" -i "$IN" -frames:v 1 "$TO/poster.png"
+# The card for the Firmware Hub, and one minute: a storm, brass, the chord book, and what it plays when left alone
+ffmpeg -y -loglevel error -i "$TO/poster.png" -vf scale=240:240:flags=neighbor -frames:v 1 "$TO/card.png"
+M=out/demo/pelagos-demo.mp4
+ffmpeg -y -loglevel error -ss 2.6 -t 9.5 -i $M -ss 14.9 -t 9.5 -i $M -ss 52 -t 15.2 -i $M -ss 107 -t 24 -i $M -filter_complex \
+    "[0:v][1:v]xfade=duration=0.5:offset=9[a];[a][2:v]xfade=duration=0.5:offset=18[b];[b][3:v]xfade=duration=0.5:offset=32.7,fade=t=out:st=54.2:d=2.4[v];\
+[0:a][1:a]acrossfade=d=0.5[e];[e][2:a]acrossfade=d=0.5[f];[f][3:a]acrossfade=d=0.5,afade=t=out:st=53.7:d=3[s]" \
+    -map "[v]" -map "[s]" -c:v libx264 -crf "${CRF:-24}" -preset slow -tune animation -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart "$TO/pelagos-minute.mp4"
 ls -la "$TO"

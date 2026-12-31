@@ -114,6 +114,7 @@ Without one it is the leader: it sends clock, start and stop over USB while the 
 > [OXIDE](https://github.com/toonvank/fm1-oxide).
 
 It replaces the firmware that is on the FM-1 now, so save your sounds and recordings elsewhere first.
+PELAGOS cannot open the projects, patches or samples of other firmwares, and they cannot open its setups.
 
 **In the browser** (desktop Chrome or Edge)
 
