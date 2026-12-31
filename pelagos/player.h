@@ -8,10 +8,10 @@ enum { SUN, HORN, GLASS, SILK, CHOIR, NIGHT, DUST, DRUM, REED, VOICE, WORLD, BEL
 enum { STRINGS, BOTH, VOICES, SECTIONS };
 enum { SWELL, TONE, BED, HALL, KNOBS };
 enum { TEMPO, SHINE, LOUD, FIGURE, FIGURES = 8, SLOWEST = 40, FASTEST = 180 };   /* the pulse: hold ARP */
-enum { BARS, ORDER, TRANSPOSE };                            /* the chord book: hold SEQ */
+enum { BARS, ORDER, TRANSPOSE, READY, READIES = 12 };       /* the chord book: hold SEQ. READY: one that is made already */
 enum { AIR, STORM };                                        /* the weather: hold GLO */
-enum { ALONE, KIND, KINDS = 8 };                            /* playing by itself, and the chords for one finger: hold PLAY */
-enum { TONIC, MODE, GUIDE, MODES = 16, SHOWN = 1, FITTED }; /* the scale: hold SEL. The guide lights it, or makes every key fit */
+enum { ALONE, KIND, KINDS = 12 };                           /* playing by itself, and the chords for one finger: hold PLAY */
+enum { TONIC, MODE, GUIDE, MODES = 24, SHOWN = 1, FITTED }; /* the scale: hold SEL. The guide lights it, or makes every key fit */
 enum { ECHO, TIME, REPEATS, TIMES = 6 };                    /* the tape echo: hold FX */
 enum { ATTACK, RELEASE };                                   /* hold ENV */
 enum { DEPTH, SPEED, DRIFT };                               /* vibrato, and how far it wanders: hold LFO */
@@ -119,12 +119,15 @@ static void catch_chord(Player *p)
     }
 }
 
+/* Which of the twelve a pitch is, also far below zero: a phrase turned upside down can get there. */
+static uint32_t class_of(int note) { return (uint32_t)((note % 12 + 12) % 12); }
+
 /* The pitch nearest to NOTE among these pitch classes, a bit each. */
 static int nearest(int note, uint32_t classes)
 {
     for (int d = 0; d < 7; d++) {
-        if (classes >> ((note - d + 120) % 12) & 1u) return note - d;
-        if (classes >> ((note + d + 120) % 12) & 1u) return note + d;
+        if (classes >> class_of(note - d) & 1u) return note - d;
+        if (classes >> class_of(note + d) & 1u) return note + d;
     }
     return note;
 }

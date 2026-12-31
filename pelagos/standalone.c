@@ -40,10 +40,11 @@ static struct {
 _Static_assert(sizeof store <= 4096u, "settings must fit one sector");
 #define FIRST_BYTES __builtin_offsetof(__typeof__(store), ext_magic)
 enum { SETUPS = 8, NO_NOTE = 0xff };
-enum { HAS_ECHO = 1, HAS_SUSTAIN = 2, HAS_PULSE = 4, HAS_BOOK = 8, HAS_WEATHER = 16 };
+enum { HAS_ECHO = 1, HAS_SUSTAIN = 2, HAS_PULSE = 4, HAS_BOOK = 8, HAS_WEATHER = 16, TALL_KIND = 32, LATE_READY = 64 };
 /* The scale came later, into numbers that older versions read with a remainder: its key note is in
  * `section`, times 3, its ladder in `order`, times 3, and above the figure of the pulse are the kind
- * of chord, times 8, and the guide, times 64. */
+ * of chord, times 8, and the guide, times 64. Later still: kinds from the ninth on have a flag, and
+ * the ready-made book is in `section`, times 36, with a flag from the eighth on. */
 typedef struct {
     uint8_t version, patch, section, flags;            /* version 0: nothing saved here */
     int8_t octave, transpose;
@@ -143,6 +144,7 @@ static int recall(Player *p, uint32_t which)
     p->patch = was->patch % PATCHES;
     p->section = was->section % SECTIONS;
     p->scale[TONIC] = was->section / SECTIONS % 12;
+    p->turns[READY] = clampi(was->section / 36 + (was->flags & LATE_READY ? 7 : 0), 0, READIES);
     p->echo = (was->flags & HAS_ECHO) != 0;
     p->sustain = (was->flags & HAS_SUSTAIN) != 0;
     p->arp = (was->flags & HAS_PULSE) != 0;
@@ -160,7 +162,7 @@ static int recall(Player *p, uint32_t which)
     p->pulse[SHINE] = clampi(was->pulse[SHINE], 0, 100);
     p->pulse[LOUD] = clampi(was->pulse[LOUD], 0, 100);
     p->pulse[FIGURE] = was->pulse[FIGURE] % FIGURES;
-    p->own[KIND] = was->pulse[FIGURE] >> 3 & 7u;
+    p->own[KIND] = clampi((was->pulse[FIGURE] >> 3 & 7) + (was->flags & TALL_KIND ? 8 : 0), 0, KINDS - 1);
     p->scale[GUIDE] = (was->pulse[FIGURE] >> 6) % 3u;
     p->air[AIR] = clampi(was->air[AIR], 0, 100);
     p->air[STORM] = clampi(was->air[STORM], 0, 100);
@@ -188,9 +190,11 @@ static int keep_setup(Player *p, uint32_t which)
     read_store();                                      /* again: only the newest copy is written back */
     Saved *now = slot(which, 1);
     if (!now) return -1;
-    *now = (Saved){.version = 2, .patch = p->patch, .section = (uint8_t)(p->section + SECTIONS * p->scale[TONIC]), .octave = (int8_t)p->octave,
+    *now = (Saved){.version = 2, .patch = p->patch, .octave = (int8_t)p->octave,
+                   .section = (uint8_t)(p->section + SECTIONS * p->scale[TONIC] + 36 * (p->turns[READY] % 7)),
                    .flags = (uint8_t)((p->echo ? HAS_ECHO : 0) | (p->sustain ? HAS_SUSTAIN : 0) | (p->arp ? HAS_PULSE : 0)
-                                      | (p->turning ? HAS_BOOK : 0) | (p->weather ? HAS_WEATHER : 0)),
+                                      | (p->turning ? HAS_BOOK : 0) | (p->weather ? HAS_WEATHER : 0)
+                                      | (p->own[KIND] >= 8 ? TALL_KIND : 0) | (p->turns[READY] >= 7 ? LATE_READY : 0)),
                    .transpose = (int8_t)p->turns[TRANSPOSE], .bars = (uint8_t)p->turns[BARS],
                    .order = (uint8_t)(p->turns[ORDER] + 3 * p->scale[MODE]), .pages = p->pages,
                    .air = {(uint8_t)p->air[AIR], (uint8_t)p->air[STORM]}, .alone = (uint8_t)p->own[ALONE]};
@@ -198,7 +202,7 @@ static int keep_setup(Player *p, uint32_t which)
         now->knob[k] = (uint8_t)p->knob[k];
         now->pulse[k] = (uint8_t)p->pulse[k];
     }
-    now->pulse[FIGURE] |= (uint8_t)(p->own[KIND] << 3 | p->scale[GUIDE] << 6);
+    now->pulse[FIGURE] |= (uint8_t)((p->own[KIND] & 7) << 3 | p->scale[GUIDE] << 6);
     for (int i = 0; i < CHORD_MAX; i++) {
         now->chord[i] = i < p->count ? p->chord[i] : NO_NOTE;
         for (int c = 0; c < BOOK_MAX; c++) now->book[c][i] = c < p->pages && i < p->book[c].count ? p->book[c].note[i] : NO_NOTE;
@@ -251,6 +255,7 @@ static void app_audio(int32_t *out, uint32_t n)
     began = fm1_ticks() - began;
     if (began > busiest) busiest = began;
     synth.busy = began > 105000u;                  /* three quarters of a block */
+    synth.full = began > 76000u;                   /* more than half of one */
     int32_t peak = 0;
     for (uint32_t i = 0; i < 2u * n; i += 8u) {
         int32_t x = out[i] < 0 ? -out[i] : out[i];
@@ -516,7 +521,7 @@ static const struct {
     int16_t low[KNOBS], high[KNOBS], by[KNOBS], shown[KNOBS];      /* shown: added to what the ring says */
 } PAGE[PAGES] = {
     {BTN_ARP, 4, {"TEMPO", "COLOR", "LEVEL", "FIGURE"}, {SLOWEST, 0, 0, 0}, {FASTEST, 100, 100, FIGURES - 1}, {1, 2, 2, 1}, {0, 0, 0, 1}},
-    {BTN_SEQ, 3, {"BARS", "ORDER", "SHIFT"}, {1, 0, -6}, {8, 2, 6}, {1, 1, 1}, {0, 1, 0}},
+    {BTN_SEQ, 4, {"BARS", "ORDER", "SHIFT", "READY"}, {1, 0, -6, 0}, {8, 2, 6, READIES}, {1, 1, 1, 1}, {0, 1, 0, 0}},
     {BTN_GLO, 2, {"LEVEL", "STORM"}, {0, 0}, {100, 100}, {2, 2}, {0, 0}},
     {BTN_PLAY, 2, {"ALONE", "CHORD"}, {0, 0}, {100, KINDS - 1}, {5, 1}, {0, 1}},
     {BTN_REC, 2, {"LEVEL", "FOLLOW"}, {0, 0}, {100, 1}, {5, 1}, {0, 0}},
@@ -525,6 +530,16 @@ static const struct {
     {BTN_ENV, 2, {"ATTACK", "RELEASE"}, {0, 0}, {100, 100}, {10, 10}, {0, 0}},
     {BTN_LFO, 3, {"DEPTH", "SPEED", "DRIFT"}, {0, 0, 0}, {100, 100, 100}, {10, 10, 10}, {0, 0, 0}},
 };
+/* "Ready-made: 1 5 6 4": the steps of the scale that its chords stand on. */
+static const char *ready_name(void)
+{
+    static char name[32] = "Ready-made:";
+    char *to = name + 11;
+    for (const char *step = READY_STEPS[player.turns[READY]]; *step; step++) *to++ = ' ', *to++ = *step;
+    *to = 0;
+    return name;
+}
+
 /* What the keys do meanwhile, or what the knobs are for. */
 static const char *hint(int page)
 {
@@ -535,7 +550,8 @@ static const char *hint(int page)
         scale_name(&player, scale + 13, sizeof scale - 13);
         return scale;
     }
-    if (page == BOOK_PAGE && !player.pages) return "Hold a chord, press SEQ";
+    if (page == BOOK_PAGE && !player.pages) return fm1_ms / 3000u & 1u ? "Or KNOB4: a ready-made book" : "Hold a chord, press SEQ";
+    if (page == BOOK_PAGE && player.turns[READY] && fm1_ms / 3000u & 1u) return ready_name();
     if (page == TAKE_PAGE && !take.layers) return "Tap REC, play, tap again";
     return HINT[page];
 }
@@ -550,7 +566,8 @@ static int page_held(void)
     return -1;
 }
 static const char *const KIND_NAME[KINDS] = {"Chords: triads", "Chords: sevenths", "Chords: ninths", "Chords: sus 2", "Chords: sus 4",
-                                             "Chords: sixths", "Chords: add 9", "Chords: open fifths"};
+                                             "Chords: sixths", "Chords: add 9", "Chords: open fifths", "Chords: fourths",
+                                             "Chords: thirteenths", "Chords: six nine", "Chords: octaves"};
 static const char *const GUIDE_NAME[3] = {"OFF", "LIT", "FIT"};
 static const char *notice;
 static uint32_t notice_at;
@@ -623,13 +640,13 @@ static void help_line(uint32_t y, uint32_t tall, const char *name, int32_t x, co
 /* Hold HOME and press a button, or turn a knob: it tells what it does. A tab parts the two columns. */
 enum { NO_HELP, OVERVIEW, ASK, CARD };                 /* CARD + a button, or + 14 + a knob */
 static const struct { const char *name, *line[6]; } CARDS[] = {
-    [BTN_PLAY] = {"PLAY", {"TAP\tkeep the chord you hold", "\twith no keys: drop it", "+ KEY\ta chord out of the scale", "+ SEQ\tthat chord into the book", "+ KNOB1\thow often it plays alone", "+ KNOB2\ttriads, sevenths, sus..."}},
+    [BTN_PLAY] = {"PLAY", {"TAP\tkeep the chord you hold", "\twith no keys: drop it", "+ KEY\ta chord out of the scale", "+ SEQ\tthat chord into the book", "+ KNOB1\thow often it plays alone", "+ KNOB2\tone of 12 kinds of chord"}},
     [BTN_REC] = {"REC", {"TAP\trecord what you play", "\ttap again: it repeats", "AGAIN\tadd a layer, up to 4", "+ KEY\tlayers on and off", "+ KNOB1\thow loud it is", "+ KNOB2\tfollow the chords"}},
     [BTN_EDIT] = {"EDIT", {"TAP\tthe take rests / plays", "HOLD\t2 s: erase the last layer", "\tof what REC recorded", "+ SEQ\ttake the last chord out", "\t2 s: empty the book"}},
-    [BTN_SEQ] = {"SEQ", {"TAP\twith a chord: add it", "\twithout: the book plays", "+ KEY\tgo to a chord", "+ KNOBS\tbars, order, shift", "+ EDIT\ttake the last chord out", "\t2 s: empty the book"}},
+    [BTN_SEQ] = {"SEQ", {"TAP\twith a chord: add it", "\twithout: the book plays", "+ KEY\tgo to a chord", "+ KNOBS\tbars, order, shift", "+ KNOB4\ta ready-made book", "+ EDIT\tlast chord out. 2 s: all"}},
     [BTN_ARP] = {"ARP", {"TAP\ta bass pulse, on / off", "+ KEY\tone of 8 figures", "+ KNOBS\ttempo, color, level"}},
     [BTN_GLO] = {"GLO", {"TAP\tthe weather, on / off", "+ KEY\tlightning, and a boom", "+ KNOB1\thow loud it is", "+ KNOB2\thow much thunder"}},
-    [BTN_SEL] = {"SEL", {"TAP\tstrings, choir or both", "\tbehind your chord", "+ KEY\tthe scale starts there", "+ KNOB1\tits key note", "+ KNOB2\tone of 16 scales", "+ KNOB3\tlight it, or fit all keys"}},
+    [BTN_SEL] = {"SEL", {"TAP\tstrings, choir or both", "\tbehind your chord", "+ KEY\tthe scale starts there", "+ KNOB1\tits key note", "+ KNOB2\tone of 24 scales", "+ KNOB3\tlight it, or fit all keys"}},
     [BTN_FX] = {"FX", {"TAP\ttape echo, on / off", "+ KNOBS\tlevel, time, repeats"}},
     [BTN_ENV] = {"ENV", {"TAP\tsustain, on / off", "+ KNOB1\thow slowly notes begin", "+ KNOB2\thow long they ring"}},
     [BTN_LFO] = {"LFO", {"HOLD\tvibrato", "+ KNOB1\tvibrato that stays", "+ KNOB2\tits speed", "+ KNOB3\tdrift: old, unsteady"}},
@@ -816,6 +833,28 @@ static void draw_take(Col accent)
     if (clock >= 0 && now >= 0) box(LEFT + now * WIDE / length, FOOT - 17, 1, 18, take.rec ? 0xff5058 : take.resting ? 0x505a68 : 0xc8d0dc);
 }
 
+/* The scale, along the foot of the picture while SEL or PLAY is held: twelve semitones up from the
+ * key note. The tones of the scale have their names, the others are a dot, and there is a line
+ * under those of the chord that sounds. */
+static void draw_ladder(Col accent)
+{
+    enum { LEFT = 13, EACH = 18, NAMES = 123 };
+    Chord c = sounding();
+    uint32_t tones = SCALES[player.scale[MODE]].tones, chord = 0;
+    for (int i = 0; i < c.count; i++) chord |= 1u << (c.note[i] - player.scale[TONIC] + 120) % 12;
+    for (int32_t y = top; y < top + STRIP; y++)
+        for (int32_t x = 0; x < W; x++) blend(at(x, y), 0, 170);
+    cv_oy = -top;
+    for (int32_t i = 0; i < 12; i++) {
+        int32_t x = LEFT + EACH * i;
+        const char *name = note_name(&player, player.scale[TONIC] + i);
+        if (tones >> i & 1u) ink((x + 8) * 16 - measure(&TEXT, name, 0) / 2, NAMES, &TEXT, name, i ? BRIGHT : accent, 0, 256, 0);
+        else box(x + 7, NAMES + 7, 2, 2, FAINT);
+        if (chord >> i & 1u) box(x + 1, NAMES + 17, 14, 2, accent);
+    }
+    cv_oy = 0;
+}
+
 static void draw(uint32_t help)
 {
     static View view;
@@ -908,6 +947,7 @@ static void draw(uint32_t help)
         if (page == ECHO_PAGE && k == TIME) str_cpy(text, TIME_NAME[value], sizeof text);
         if (page == TAKE_PAGE && k == TAKE_FOLLOWS) str_cpy(text, value ? "ON" : "OFF", sizeof text);
         if (page == SCALE_PAGE && k == GUIDE) str_cpy(text, GUIDE_NAME[value], sizeof text);
+        if (page == BOOK_PAGE && k == READY && !value) str_cpy(text, "OFF", sizeof text);
         if (page == SCALE_PAGE && k == TONIC) {        /* "Bb" needs the small letters */
             str_cpy(text, note_name(&player, value), sizeof text);
             ink(30 * 16 - measure(&TEXT, text, 0) / 2, 9, &TEXT, text, hot ? BRIGHT : SOFT, 0, 256, 0);
@@ -920,7 +960,8 @@ moving:
     if (fm1_ms - strip_at >= 8u) {                   /* the last strip has left the canvas */
         if (!strip) look(&view);
         scene_strip(strip, &view);
-        if (!film && strip == STRIPS - 1u && (take.layers || take.rec)) draw_take(ACCENT[picture]);
+        if (!film && strip == STRIPS - 1u && (role == BTN_SEL || role == BTN_PLAY)) draw_ladder(ACCENT[picture]);
+        else if (!film && strip == STRIPS - 1u && (take.layers || take.rec)) draw_take(ACCENT[picture]);
         cv_blit(0, (film ? 48u : 0u) + strip * STRIP);
         strip_at = fm1_ms;
         strip = (strip + 1u) % STRIPS;
@@ -1114,6 +1155,7 @@ static void app_main(void)
         if (unbook && holding(BTN_EDIT) && !tuned && player.pages) {
             if (fm1_ms - down_at > 700u) say("Keep holding: empty the book");
             if (fm1_ms - down_at > 2200u) {
+                player.turns[READY] = 0;
                 player.pages = player.turning = player.count = 0;
                 tuned = 1;
                 say("The book is empty");
@@ -1123,6 +1165,7 @@ static void app_main(void)
             static char out[] = "Chord 0 is out";
             if (tap && player.pages) {
                 if (player.pages == 1u) keep_sounding(), player.turning = 0;
+                player.turns[READY] = 0;             /* changed by hand: it follows the scale no more */
                 out[6] = (char)('0' + player.pages--);
                 say(out);
             } else if (tap) say("The book is empty");
@@ -1183,6 +1226,7 @@ static void app_main(void)
             int one = holding(BTN_PLAY) && player.count && !player.turning;     /* PLAY is held: the chord of one finger */
             fresh = 1;
             if (fingers || one) {
+                if (player.pages < BOOK_MAX) player.turns[READY] = 0;
                 int page = fingers ? write_page(&player) : add_page(&player);
                 forget_chord(&alone);
                 added[6] = (char)('0' + page);
@@ -1276,6 +1320,18 @@ static void app_main(void)
             tuned = 1;
             if (k >= PAGE[page].count) continue;
             int32_t *p = &page_values(page)[k];
+            if (page == BOOK_PAGE && k == READY) {     /* a book that is made already: never over your own */
+                if (player.pages && !*p) {
+                    say("Empty yours first: hold EDIT");
+                    continue;
+                }
+                *p = clampi(*p + step, 0, READIES);
+                tried |= COLLECTED;
+                if (*p && !player.turning) player.turning = 1, player.turn_serial++, player.halted = 0;       /* to hear it */
+                if (!*p) keep_sounding(), player.pages = player.turning = 0;
+                say(*p ? ready_name() : "The book is empty");
+                continue;
+            }
             if (page == SCALE_PAGE && k == TONIC) *p = ((*p + step) % 12 + 12) % 12;       /* round and round */
             else *p = clampi(*p + PAGE[page].by[k] * step, PAGE[page].low[k], PAGE[page].high[k]);
             if (page == PULSE_PAGE && k == TEMPO && player.follow) say("The MIDI clock sets the tempo");
@@ -1296,6 +1352,10 @@ static void app_main(void)
                 say(*p == FITTED ? "Every key fits the scale" : *p ? "The keys of the scale glow" : "The guide is off");
         }
         if (touched) touched_at = fm1_ms;
+        static uint32_t made;                        /* a ready-made book is built again when the scale or the kind of chord changes */
+        uint32_t from = (uint32_t)(player.turns[READY] << 13 | player.scale[TONIC] << 9 | player.scale[MODE] << 4 | player.own[KIND]);
+        if (!player.turns[READY]) made = 0;
+        else if (from != made) made = from, ready_book(&player);
         remember(&alone, &player, fm1_ms);
         uint32_t before = player.serial;
         Chord under = sounding();

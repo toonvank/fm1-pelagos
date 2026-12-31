@@ -56,7 +56,7 @@ typedef struct {
     Chord now;                     /* the chord that sounds */
     Weather weather;
     uint8_t boom_seen;
-    uint32_t seed, busy;           /* busy: the last block took too long, hurry the tails */
+    uint32_t seed, busy, full;     /* busy: the last block took too long, hurry the tails; full: no time for two chords at once */
     int16_t table[TABLES][TABLE + 1];
 } Synth;
 
@@ -96,7 +96,7 @@ static void synth_init(Synth *s)
     for (int i = 0; i < BED_VOICES; i++) s->bed[i] = (Voice){.gate = 0};
     for (int i = 0; i < SOLOS; i++) s->solo[i] = (Voice){.gate = 0};
     s->seed = 115093;
-    s->busy = 0;
+    s->busy = s->full = 0;
     s->mix = .5f;
     s->bend = 0.0f;
     s->boom = s->fall = s->thud = s->rumble = 0.0f;
@@ -175,6 +175,16 @@ static void follow_key(Synth *s, Voice *v, const Key *k)
     }
 }
 
+/* A backing voice that began a moment ago still reads its waves from the flash, which is slow. */
+static int bed_moving(const Synth *s)
+{
+    for (int i = 0; i < BED_VOICES; i++) {
+        const Voice *v = &s->bed[i];
+        if (v->key.active && (v->string != s->table[LIVE_COUNT + 2 * i] || v->choir != s->table[LIVE_COUNT + 2 * i + 1])) return 1;
+    }
+    return 0;
+}
+
 static void sync_voices(Synth *s, const Player *p)
 {
     chord_now(&s->now, &s->pulse, p);
@@ -193,20 +203,30 @@ static void sync_voices(Synth *s, const Player *p)
     for (int i = 0; i < SOLOS; i++) follow_key(s, &s->solo[i], solo[i]);
 
     /* Common tones keep their phase. Old notes can fade under a complete
-     * replacement chord without taking a single key from the player. */
+     * replacement chord without taking a single key from the player. When there is no time
+     * for two chords at once, the new notes take the voices of the old ones, at half their level. */
+    int room = !bed_moving(s);                         /* one new note at a time: the root, then the others */
     for (int i = 0; i < BED_VOICES; i++) s->bed[i].gate = 0;
     for (int i = 0; i < s->now.count; i++) {
         uint8_t note = s->now.note[i];
-        Voice *pick = 0;
+        Voice *pick = 0, *old = 0;
         for (int j = 0; j < BED_VOICES; j++) {
             Voice *v = &s->bed[j];
             if (v->gate) continue;
-            if (v->key.active && v->key.note == note) { pick = v; break; }
+            if (v->key.active && v->key.note == note) { pick = v; old = 0; break; }
             if (!pick || v->amp < pick->amp) pick = v;
+            int stays = 0;
+            for (int n = 0; n < s->now.count; n++) stays |= s->now.note[n] == v->key.note;
+            if (s->full && v->key.active && !stays && (!old || v->amp > old->amp)) old = v;
         }
+        if (old) pick = old;
         if (!pick->key.active || pick->key.note != note) {
+            if (!room) continue;
+            room = 0;
             Key k = {.patch = SILK, .velocity = 91, .note = note, .active = 1, .loud = 100};
+            float had = old ? pick->amp * .5f : 0.0f;
             start_voice(s, pick, &k, 1);
+            pick->amp = had;
         }
         pick->gate = 1;
         pick->root = i == 0;

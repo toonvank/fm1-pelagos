@@ -90,7 +90,7 @@ static void compose(Alone *h, const Player *p, const Chord *c, float step_ms)
         int note = nearest(home + away, classes);
         if (i && note == was && one->note != was_there) {          /* the tune moved, so this moves too */
             int up = (one->note > was_there) != mirror;
-            for (note = was + (up ? 1 : -1); !(classes >> ((note + 120) % 12) & 1u); ) note += up ? 1 : -1;
+            for (note = was + (up ? 1 : -1); !(classes >> class_of(note) & 1u); ) note += up ? 1 : -1;
         }
         was = note;
         was_there = one->note;

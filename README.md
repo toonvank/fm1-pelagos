@@ -15,17 +15,19 @@ play: there are no recordings and no bitmaps.
 [Play](#play) · [Install](#install) · [Releases](https://github.com/toonvank/fm1-pelagos/releases) ·
 [Builds](https://github.com/toonvank/fm1-pelagos/actions/workflows/firmware.yml)
 
-[emu]: https://joakimeriksson.github.io/fm1-emu/?package=https%3A%2F%2Ftoonvank.github.io%2Ffm1-pelagos%2Fpelagos.fwsc&name=PELAGOS%20v2.1#play
+[emu]: https://joakimeriksson.github.io/fm1-emu/?package=https%3A%2F%2Ftoonvank.github.io%2Ffm1-pelagos%2Fpelagos.fwsc&name=PELAGOS%20v2.2#play
 
 - **Record, and the tune follows the chords.** REC keeps what you play, with the pressure of every
   note. Play two bars, turn to the next chord, and the tune moves along with it. Four layers, each
   with its own sound.
 - **It plays on without you.** Keep a chord, play a tune, and put it down. After 20 seconds the film
   starts, and PELAGOS goes on from the phrases you just played. The keys light up as it plays them.
-- **Scales that light up.** Choose a key and one of 16 scales. Its keys light up, and every key can be
-  made to fit.
+- **Scales that light up.** Choose a key and one of 24 scales. Its keys light up, the screen spells it
+  out, and every key can be made to fit.
 - **One finger is enough.** Hold PLAY and press a key: the chord of the scale on that key, by its
-  name. Triads, sevenths, ninths, sus and more.
+  name. Twelve kinds, from triads to thirteenths.
+- **Progressions that follow the scale.** Twelve ready-made chord books. Change the scale or the kind
+  of chord, and the whole progression changes with it.
 - **Ask it anything.** Hold HOME and press a button, or turn a knob. The screen tells you what it does.
 - **Pictures you play.** Notes light the aurora, raise mountains and send lifts up a pyramid. TONE is
   the light in the picture, HALL its mist, and lightning strikes where you press.
@@ -54,7 +56,7 @@ do something light up. Looking is safe: holding a button stops nothing and erase
 | **PLAY** | Keep the chord under your fingers. With no keys held, drop it | **A whole chord for one finger** | How often it plays by itself · kind of chord |
 | **REC** | Record. Tap again: it repeats. Again: add a layer | Layers on and off | Level · follow the chords |
 | **EDIT** | The take rests, or plays | *Two seconds: erase the newest layer* | |
-| **SEQ** | With a chord held: add it to the book. Without: the book plays, or rests | Go to a chord | Bars for each chord · order · shift, up or down |
+| **SEQ** | With a chord held: add it to the book. Without: the book plays, or rests | Go to a chord | Bars for each chord · order · shift, up or down · a ready-made book |
 | **ARP** | The bass pulse, on and off | One of eight figures | Tempo · color · level · figure |
 | **GLO** | The weather, on and off | **Lightning there, and a boom.** Low keys are deeper | Level · how much thunder |
 | **FX** | Tape echo, on and off | | Level · time, in step with the tempo · repeats |
@@ -96,23 +98,43 @@ holding any keys, and the book plays. Press it again and the last chord stays. S
 
 To play the book by hand, let it rest, hold **SEQ** and press the lit keys.
 
+**Hold SEQ and turn KNOB4** for a book that is made already. It plays at once. Its name is the steps
+of the scale that its chords stand on: `1 5 6 4` in C major is C, G, A minor and F.
+
+| | Steps | | Steps | | Steps |
+|---|---|---|---|---|---|
+| 1 | `1 5 6 4` | 5 | `1 2` | 9 | `2 5 1 6` |
+| 2 | `1 6 4 5` | 6 | `1 7 6 7` | 10 | `4 5 3 6` |
+| 3 | `6 4 1 5` | 7 | `1 6 3 7` | 11 | `1 5 6 3 4 1 4 5` |
+| 4 | `1 4` | 8 | `1 7 6 5` | 12 | `1 4 7 3 6 2 5 1` |
+
+A ready-made book follows the scale and the kind of chord. Hold **SEL** and choose minor, and
+`1 5 6 4` is C minor, G minor, Ab and F minor. Hold **PLAY** and choose sevenths, and all four are
+sevenths. Add a chord of your own or take one out, and the book is yours: from then on it stays as it
+is.
+
+KNOB4 never writes over a book of your own. Empty it first: hold **SEQ** and **EDIT** for two seconds.
+
 ### Scales and chords
 
-![Holding SEL lights the keys of the scale; a key and KNOB2 choose D harmonic minor; KNOB3 makes every key fit; holding PLAY, one key plays D minor, G minor, A major and Bb major, and the screen names them](docs/media/scales.gif)
+![Holding SEL lights the keys of the scale and spells it on the screen; a key and KNOB2 choose D harmonic minor; KNOB3 makes every key fit; holding PLAY, one key plays D minor, G minor, A major and Bb major, and the screen names them; holding SEQ, KNOB4 fills the book with a ready-made progression](docs/media/scales.gif)
 
-**Hold SEL** and the keys show the scale: its tones are bright, and the key note beats. Press any key
-and the scale starts there. **KNOB2** chooses the scale, **KNOB3** the guide:
+**Hold SEL** and the keys show the scale: its tones are bright, and the key note beats. The screen
+spells it out under the picture, twelve semitones up from the key note, with a name on each tone of
+the scale. Press any key and the scale starts there. **KNOB2** chooses the scale, **KNOB3** the guide:
 
 - **OFF**: the scale shows only while you hold SEL or PLAY.
 - **LIT**: the keys of the scale glow while you play.
 - **FIT**: every key plays a note of the scale. A key outside it plays its neighbour.
 
 The scales are major, minor, dorian, phrygian, lydian, mixolydian, harmonic minor, melodic minor,
-pentatonic, minor pentatonic, blues, spanish, byzantine, hungarian minor, japanese and whole tone.
+pentatonic, minor pentatonic, blues, spanish, byzantine, hungarian minor, japanese, whole tone,
+locrian, harmonic major, acoustic, romanian minor, diminished, egyptian, insen and pelog.
 
 **Hold PLAY and press a key** for the chord that the scale has on that key. In C major, D gives
 D minor and G gives G major. A key outside the scale gives a major chord. **KNOB2** chooses the kind:
-triads, sevenths, ninths, sus 2, sus 4, sixths, add 9 or open fifths.
+triads, sevenths, ninths, sus 2, sus 4, sixths, add 9, open fifths, fourths, thirteenths, six nine or
+octaves. On the screen, a line marks the tones of the chord among those of the scale.
 
 The screen names every chord, also the ones you hold yourself: `E minor 7`, `F major / A`.
 

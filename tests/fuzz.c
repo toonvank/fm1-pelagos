@@ -42,6 +42,7 @@ static void something(void)
         key_change(&p, (uint8_t)k, (uint8_t)fit(&p, (int)any(128)), (uint8_t)(1 + any(127)));
     }
     else if (n < 64 && any(2)) write_page(&p);
+    else if (n < 64) p.turns[READY] = (int32_t)(1 + any(READIES)), ready_book(&p);
     else if (n < 66 && p.pages) p.turning ^= 1u, p.turn_serial++;
     else if (n < 68 && p.pages) p.jump_to = (uint8_t)any(p.pages), p.jump++;
     else if (n < 69 && p.pages) p.pages--, p.turning = p.turning && p.pages;
@@ -93,6 +94,8 @@ int main(int argc, char **argv)
         uint32_t busy = 1 + any(60), quiet = 0;
         for (uint32_t block = 0; block < 12000u; block++) {
             if (!any(200)) busy = 1 + any(60);
+            if (!any(300)) synth.full ^= 1u;             /* how long the chip took: new chords take the voices of old ones */
+            if (!any(700)) synth.busy ^= 1u;
             if (!quiet && !any(1500)) quiet = 1200;
             if (quiet) quiet--; else if (!any(busy)) something();
             remember(&alone, &p, ms);

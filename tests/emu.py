@@ -4,8 +4,8 @@
     python3 tests/emu.py FM1_LIVE [out/pelagos.fwsc]
 
 Saving on both flash chips, the eight setups, another instrument's record, a power cut at every
-step of a save, the take, keys that belong to a held button, the scale, HOME that only explains,
-and MIDI clock out and in."""
+step of a save, the take, keys that belong to a held button, the scale, ready-made books, HOME that
+only explains, and MIDI clock out and in."""
 import array, os, re, shutil, struct, subprocess, sys, zlib
 from pathlib import Path
 
@@ -246,6 +246,52 @@ def harmony():
     check(glowing == scale and not lit, f"the guide: the {len(scale)} keys of the scale glow while you play")
     lit, glowing = lights(run(3400, "1500:SCL,1900:D4,2000:D4^,2300:e3:9"))
     check(lit | glowing == set(range(14, 41)) and scale - home <= lit <= scale, "SEL held: every key is lit, those of the scale brightly")
+    # the scales and the kinds of chord that came later have their own bits: the 21st scale, and octaves
+    (DIR / "scale.bin").unlink(missing_ok=True)
+    run(5000, ",".join(["1500:PLAY,1900:e3:11,2200:D4,2300:D4^,2600:PLAY^", "3000:SCL,3300:e3:20,3600:SCL^", tap(4000, "SAVE")]), "scale.bin")
+    got = mine(sector("scale.bin"), 0)
+    check(bool(got) and got["chord"] == (50, 62, 74, 255) and got["order"] == 3 * 20 and got["flags"] & 32 and got["pulse"][3] >> 3 & 7 == 3,
+          f"PLAY held: the twelfth kind of chord is octaves {got and got['chord']}; SEL held: the 21st scale; both are saved")
+    run(4600, "2200:SAVE,2300:A3,2400:A3^,2500:SAVE^", "scale.bin")
+    check(mine(sector("scale.bin"), 3) == got, "after a power cycle they are still that; saved as setup 3 they are the same")
+
+
+def ready():
+    # SEQ held, KNOB4: a book that is made already, on the steps 1 5 6 4 of the scale. It plays at once.
+    major = [(48, 55, 60, 64), (55, 62, 67, 71), (45, 52, 57, 60), (53, 60, 65, 69)]
+    minor = [(48, 55, 60, 63), (55, 62, 67, 70), (56, 63, 68, 72), (53, 60, 65, 68)]
+    (DIR / "ready.bin").unlink(missing_ok=True)
+    run(3600, ",".join(["1500:SEQ,1900:e5:1,2300:SEQ^", tap(2700, "SAVE")]), "ready.bin")
+    got = mine(sector("ready.bin"), 0)
+    check(bool(got) and got["pages"] == 4 and got["book"][:4] == major and got["flags"] & 8 and got["section"] == 1 + 36,
+          f"SEQ held, KNOB4: C, G, A minor and F are in the book and it plays {got and got['book'][:4]}")
+    # another scale, and the book is in that scale; sevenths, and its chords are sevenths
+    run(3600, ",".join(["1500:SCL,1900:e3:1,2200:SCL^", tap(2700, "SAVE")]), "ready.bin")
+    got = mine(sector("ready.bin"), 0)
+    check(bool(got) and got["book"][:4] == minor and got["section"] == 1 + 36 and got["order"] == 3,
+          f"the scale becomes C minor: the book follows, also after a power cycle {got and got['book'][:4]}")
+    run(3600, ",".join(["1500:PLAY,1900:e3:1,2200:PLAY^", tap(2700, "SAVE")]), "ready.bin")
+    got = mine(sector("ready.bin"), 0)
+    check(bool(got) and got["book"][0] == (48, 55, 58, 63) and got["pages"] == 4, f"sevenths: its first chord is C minor 7 {got and got['book'][0]}")
+    # a chord of your own goes in: now the book is yours, and it stays as it is
+    run(5200, ",".join([chord(1500, ["D4", "F4", "A4"]), tap(1800, "SEQ"), "2600:SCL,2900:e3:-1,3200:SCL^", tap(3700, "SAVE")]), "ready.bin")
+    got = mine(sector("ready.bin"), 0)
+    check(bool(got) and got["pages"] == 5 and got["section"] == 1 and got["order"] == 0 and got["book"][0] == (48, 55, 58, 63) and got["book"][4] == (62, 65, 69, 255),
+          "a chord of your own is added: the book is yours, and no longer follows the scale")
+    # KNOB4 never writes over a book of your own
+    run(4200, ",".join(["1500:SEQ,1900:e5:3,2300:SEQ^", tap(3000, "SAVE")]), "ready.bin")
+    check(mine(sector("ready.bin"), 0) and mine(sector("ready.bin"), 0)["book"] == got["book"] and mine(sector("ready.bin"), 0)["pages"] == 5,
+          "SEQ held, KNOB4, with a book of your own: it is left alone")
+    # from the eighth on they have a flag; back to OFF empties the book, and the chord stays
+    (DIR / "ready.bin").unlink(missing_ok=True)
+    run(3600, ",".join(["1500:SEQ,1900:e5:12,2300:SEQ^", tap(2700, "SAVE")]), "ready.bin")
+    got = mine(sector("ready.bin"), 0)
+    check(bool(got) and got["pages"] == 8 and got["flags"] & 64 and got["section"] == 1 + 36 * 5 and [c[0] for c in got["book"]] == [48, 53, 47, 52, 45, 50, 55, 48],
+          f"the twelfth goes round all seven steps in fifths: eight chords {got and [c[0] for c in got['book']]}")
+    run(3600, ",".join(["1500:SEQ,1900:e5:-12,2300:SEQ^", tap(2700, "SAVE")]), "ready.bin")
+    got = mine(sector("ready.bin"), 0)
+    check(bool(got) and got["pages"] == 0 and not got["flags"] & (8 | 64) and got["section"] == 1 and got["chord"][0] != 255,
+          "KNOB4 back to OFF: the book is empty, and the chord that sounded stays")
 
 
 def usb_in(log):
@@ -277,5 +323,6 @@ saving()
 takes()
 roles()
 harmony()
+ready()
 clock()
 sys.exit(1 if failures else 0)
