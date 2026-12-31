@@ -201,6 +201,7 @@ static int take_pitch(const Take *t, const TakeNote *n, const Player *p, int32_t
     for (int i = 0; i < (p->turning ? p->pages : 0); i++)
         for (int j = 0; j < p->book[i].count; j++) scale |= 1u << (p->book[i].note[j] + 12 + shift) % 12;
     for (int i = 0; i < t->count; i++) scale |= 1u << (t->note[i].note + 24 + shift - t->key) % 12;
+    if (p->scale[GUIDE]) scale = (now & 0xfffu) | scale_tones(p);     /* with the guide on: the scale, and the chord */
     return nearest(n->note + move, scale);
 }
 

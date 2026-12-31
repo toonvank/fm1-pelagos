@@ -225,8 +225,10 @@ static void test_clock(void)
 static void test_alone(void)
 {
     static const uint8_t TUNE[5] = {69, 72, 71, 67, 64};
-    for (int pulse = 0; pulse < 2; pulse++) {
+    for (int round = 0; round < 3; round++) {
+        int pulse = round == 1;
         reset();
+        if (round == 2) p.scale[TONIC] = 9, p.scale[MODE] = 9, p.scale[GUIDE] = SHOWN;      /* A minor pentatonic: the B of the tune has to go */
         Alone h = {.seed = 7};
         uint32_t ms = 1000, serial;
         for (int i = 0; i < 3; i++) key_change(&p, (uint8_t)i, AM.note[i], 70);
@@ -260,6 +262,7 @@ static void test_alone(void)
             int note = 0;
             for (int k = 0; k < LIVE_COUNT; k++) if (p.key[k].serial == serial) note = p.key[k].note;
             assert(note >= 48 && note <= 96 && note % 12 != 1 && note % 12 != 3 && note % 12 != 6);
+            if (round == 2) assert(fits(&p, note));
             if (pulse) assert(synth.pulse.wait > synth.pulse.length * .7f);        /* on a sixteenth */
             if (!h.size) { ends++; on_chord += note % 12 == 9 || note % 12 == 0 || note % 12 == 4; }
             notes++;
@@ -269,7 +272,8 @@ static void test_alone(void)
         assert(h.count == 5);                                  /* it does not learn from itself */
         stop_alone(&h, &p);
         for (int k = 0; k < LIVE_COUNT; k++) assert(!p.key[k].down);
-        printf("PASS  left alone it plays on%s: %d notes in %d phrases, each ending on the chord\n", pulse ? " in time" : "", notes, ends);
+        printf("PASS  left alone it plays on%s: %d notes in %d phrases, each ending on the chord\n",
+               round == 2 ? " inside the scale" : pulse ? " in time" : "", notes, ends);
     }
 }
 
@@ -452,16 +456,122 @@ static void test_take(void)
 }
 
 /* A chord for one finger, on every key */
+/* ---- the scale, the chords of one finger, and their names */
+static const char *named(const uint8_t *notes, int count)
+{
+    static char name[40];
+    Chord c = {.count = (uint8_t)count};
+    memcpy(c.note, notes, (size_t)count);
+    chord_name(&p, &c, name, sizeof name);
+    return name;
+}
+static const char *found(int note)
+{
+    find_chord(&p, note);
+    return named(p.chord, p.count);
+}
+static void in_key(int tonic, int mode, int kind)
+{
+    p.scale[TONIC] = tonic;
+    p.scale[MODE] = mode;
+    p.own[KIND] = kind;
+}
+
 static void test_finder(void)
 {
+    /* The ladders once more, as their steps: what is in harmony.h has to say the same. */
+    static const int8_t STEPS[MODES][8] = {
+        {0, 2, 4, 5, 7, 9, 11, -1}, {0, 2, 3, 5, 7, 8, 10, -1}, {0, 2, 3, 5, 7, 9, 10, -1}, {0, 1, 3, 5, 7, 8, 10, -1},
+        {0, 2, 4, 6, 7, 9, 11, -1}, {0, 2, 4, 5, 7, 9, 10, -1}, {0, 2, 3, 5, 7, 8, 11, -1}, {0, 2, 3, 5, 7, 9, 11, -1},
+        {0, 2, 4, 7, 9, -1}, {0, 3, 5, 7, 10, -1}, {0, 3, 5, 6, 7, 10, -1}, {0, 1, 4, 5, 7, 8, 10, -1},
+        {0, 1, 4, 5, 7, 8, 11, -1}, {0, 2, 3, 6, 7, 8, 11, -1}, {0, 2, 3, 7, 8, -1}, {0, 2, 4, 6, 8, 10, -1}};
+    char name[40];
     reset();
-    for (int note = 40; note < 90; note++) {
-        find_chord(&p, note);
-        int third = p.chord[3] - p.chord[2];
-        assert(p.count == 4 && p.chord[0] % 12 == note % 12 && p.chord[0] >= 45 && p.chord[0] < 57);
-        assert(p.chord[1] - p.chord[0] == 7 && p.chord[2] - p.chord[0] == 12 && (third == 3 || third == 4));
+    for (int mode = 0; mode < MODES; mode++) {
+        uint32_t tones = 0;
+        for (int i = 0; STEPS[mode][i] >= 0; i++) tones |= 1u << STEPS[mode][i];
+        assert(tones == SCALES[mode].tones && (SCALES[mode].chords & tones) == (mode == 10 ? tones & ~0x40u : tones));
     }
-    puts("PASS  one finger finds a chord on every key");
+    /* as it comes, in C major: the white keys have the chords of the key, the black ones a major chord */
+    static const char *const WHITE[7] = {"C major", "D minor", "E minor", "F major", "G major", "A minor", "B dim"};
+    static const uint8_t KEY[7] = {60, 62, 64, 65, 67, 69, 71};
+    for (int i = 0; i < 7; i++) assert(!strcmp(found(KEY[i]), WHITE[i]));
+    assert(!strcmp(found(70), "Bb major") && !strcmp(found(66), "F# major") && !strcmp(found(61), "Db major"));
+    find_chord(&p, 64);
+    assert(p.chord[0] == 52 && p.chord[1] == 59 && p.chord[2] == 64 && p.chord[3] == 67);
+    /* every key, scale and kind: four rising notes on that key, low, and out of the scale when the key is in it */
+    for (int tonic = 0; tonic < 12; tonic++)
+        for (int mode = 0; mode < MODES; mode++)
+            for (int kind = 0; kind < KINDS; kind++)
+                for (int note = 40; note < 90; note++) {
+                    in_key(tonic, mode, kind);
+                    find_chord(&p, note);
+                    uint32_t ladder = SCALES[mode].chords, at = (uint32_t)(note - tonic + 120) % 12;
+                    assert(p.count == 4 && p.chord[0] % 12 == note % 12 && p.chord[0] >= 45 && p.chord[0] < 57);
+                    for (int i = 1; i < 4; i++) {
+                        assert(p.chord[i] > p.chord[i - 1] && p.chord[i] - p.chord[0] < 24);
+                        if (ladder >> at & 1u) assert(ladder >> (uint32_t)(p.chord[i] - tonic + 120) % 12 & 1u);
+                    }
+                    chord_name(&p, &(Chord){{p.chord[0], p.chord[1], p.chord[2], p.chord[3]}, 4}, name, sizeof name);
+                    assert(name[0] >= 'A' && name[0] <= 'G' && strlen(name) < 24);
+                }
+    /* what musicians expect */
+    in_key(9, 6, 0);                           /* A harmonic minor: the fifth step is major, the seventh diminished */
+    assert(!strcmp(found(64), "E major") && !strcmp(found(68), "G# dim") && !strcmp(found(60), "C aug"));
+    in_key(9, 6, 1);
+    assert(!strcmp(found(64), "E 7") && !strcmp(found(57), "A minor major 7") && !strcmp(found(68), "G# dim 7"));
+    in_key(0, 0, 1);
+    assert(!strcmp(found(60), "C major 7") && !strcmp(found(67), "G 7") && !strcmp(found(62), "D minor 7") && !strcmp(found(71), "B minor 7 b5"));
+    in_key(0, 0, 2);
+    assert(!strcmp(found(60), "C major 9") && !strcmp(found(62), "D minor 9") && !strcmp(found(67), "G 9"));
+    in_key(0, 0, 3);
+    assert(!strcmp(found(60), "C sus2"));
+    in_key(0, 0, 4);
+    assert(!strcmp(found(60), "C sus4"));
+    in_key(0, 0, 5);
+    assert(!strcmp(found(60), "C 6") && !strcmp(found(62), "D minor 6"));
+    in_key(0, 0, 6);
+    assert(!strcmp(found(60), "C add 9") && !strcmp(found(69), "A minor add 9"));
+    in_key(0, 0, 7);
+    assert(!strcmp(found(60), "C open fifth"));
+    in_key(2, 2, 0);                           /* D dorian: a major chord on the fourth step */
+    assert(!strcmp(found(67), "G major") && !strcmp(found(62), "D minor"));
+    in_key(5, 0, 0);                           /* flat keys have flats */
+    assert(!strcmp(found(70), "Bb major") && !strcmp(found(63), "Eb major"));
+    scale_name(&p, name, sizeof name);
+    assert(!strcmp(name, "F major"));
+    in_key(4, 0, 0);                           /* and sharp keys sharps */
+    assert(!strcmp(found(68), "G# minor") && !strcmp(found(63), "D# dim") && !strcmp(found(61), "C# minor"));
+    in_key(10, 1, 0);
+    scale_name(&p, name, sizeof name);
+    assert(!strcmp(name, "Bb minor"));
+    in_key(6, 13, 0);
+    scale_name(&p, name, sizeof name);
+    assert(!strcmp(name, "F# hungarian minor") && strlen(name) + 13 < 36);
+    in_key(2, 6, 0);                           /* D harmonic minor: Bb, and C# */
+    assert(!strcmp(note_name(&p, 70), "Bb") && !strcmp(note_name(&p, 61), "C#"));
+    in_key(15 % 12, 15, 0);                    /* whole tone: every chord is augmented */
+    assert(!strcmp(found(63), "Eb aug") || !strcmp(found(63), "D# aug"));
+    /* chords by hand: the lowest note is the root if that makes a chord, or it comes after a stroke */
+    in_key(0, 0, 0);
+    assert(!strcmp(named((uint8_t[]){57, 60, 64, 67}, 4), "A minor 7") && !strcmp(named((uint8_t[]){60, 64, 67, 69}, 4), "C 6"));
+    assert(!strcmp(named((uint8_t[]){57, 60, 65}, 3), "F major / A") && !strcmp(named((uint8_t[]){62, 67, 71}, 3), "G major / D"));
+    assert(!strcmp(named((uint8_t[]){62, 64, 69}, 3), "D sus2") && !strcmp(named((uint8_t[]){60, 61, 62}, 3), "C Db D"));
+    assert(!strcmp(named((uint8_t[]){62}, 1), "D") && !strcmp(named((uint8_t[]){62, 69}, 2), "D open fifth") && !*named((uint8_t[]){0}, 0));
+    /* the guide: every key fits, and goes to the nearest tone of the scale, the lower one of two */
+    in_key(2, 9, 0);                           /* D minor pentatonic: D F G A C */
+    assert(fit(&p, 61) == 61 && fits(&p, 62) && !fits(&p, 61));
+    p.scale[GUIDE] = FITTED;
+    static const uint8_t FITS[12] = {60, 60, 62, 62, 65, 65, 65, 67, 67, 69, 69, 72};
+    for (int i = 0; i < 12; i++) assert(fit(&p, 60 + i) == FITS[i] && fit(&p, 72 + i) == FITS[i] + 12);
+    for (int tonic = 0; tonic < 12; tonic++)
+        for (int mode = 0; mode < MODES; mode++)
+            for (int note = 0; note < 128; note++) {
+                in_key(tonic, mode, 0);
+                int to = fit(&p, note);
+                assert(to >= 0 && to < 128 && abs(to - note) < 4 && (fits(&p, to) || note < 3 || note > 124) && (!fits(&p, note) || to == note));
+            }
+    puts("PASS  16 scales in 12 keys: one finger finds 8 kinds of chord, each by its name; every key fits");
 }
 
 static float loud(int blocks)

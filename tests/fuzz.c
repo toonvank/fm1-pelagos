@@ -34,7 +34,14 @@ static void something(void)
     else if (n < 56) p.patch = (uint8_t)any(PATCHES);
     else if (n < 60) catch_chord(&p), p.turning = 0;
     else if (n < 62) find_chord(&p, 53 + (int)k), p.turning = 0;
-    else if (n < 64) write_page(&p);
+    else if (n < 63) {                                  /* the scale, the kind of chord, and their names in too little room */
+        char name[40], small[1 + 39];
+        p.scale[TONIC] = (int32_t)any(12), p.scale[MODE] = (int32_t)any(MODES), p.scale[GUIDE] = (int32_t)any(3), p.own[KIND] = (int32_t)any(KINDS);
+        scale_name(&p, name, sizeof name);
+        chord_name(&p, &synth.now, small, 1 + (int)any(39));
+        key_change(&p, (uint8_t)k, (uint8_t)fit(&p, (int)any(128)), (uint8_t)(1 + any(127)));
+    }
+    else if (n < 64 && any(2)) write_page(&p);
     else if (n < 66 && p.pages) p.turning ^= 1u, p.turn_serial++;
     else if (n < 68 && p.pages) p.jump_to = (uint8_t)any(p.pages), p.jump++;
     else if (n < 69 && p.pages) p.pages--, p.turning = p.turning && p.pages;

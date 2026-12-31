@@ -4,8 +4,8 @@
     python3 tests/emu.py FM1_LIVE [out/pelagos.fwsc]
 
 Saving on both flash chips, the eight setups, another instrument's record, a power cut at every
-step of a save, the take, keys that belong to a held button, HOME that only explains, and MIDI
-clock out and in."""
+step of a save, the take, keys that belong to a held button, the scale, HOME that only explains,
+and MIDI clock out and in."""
 import array, os, re, shutil, struct, subprocess, sys, zlib
 from pathlib import Path
 
@@ -209,6 +209,45 @@ def roles():
     check(bool(got) and got["pages"] == 0 and not got["flags"] & 8, "EDIT held as well for two seconds: the book is empty")
 
 
+def harmony():
+    # SEL held: a key is the key note, KNOB2 the scale, KNOB3 the guide. PLAY held: KNOB2 the kind of chord.
+    (DIR / "scale.bin").unlink(missing_ok=True)
+    run(7000, ",".join(["1500:SCL,1900:D4,2000:D4^,2300:e3:6,2500:e4:2,2800:SCL^", "3100:PLAY,3400:e3:1,3700:A3,3800:A3^,4000:PLAY^",
+                        tap(4400, "REC"), "4700:D#4@90,5000:D#4^", tap(5300, "REC"), tap(6000, "SAVE")]), "scale.bin")
+    first = sector("scale.bin")
+    got = mine(first, 0)
+    # D harmonic minor, every key fits, sevenths: saved above the backing, the order and the figure
+    check(bool(got) and got["section"] == 1 + 3 * 2 and got["order"] == 3 * 6 and got["pulse"][3] == 1 << 3 | 2 << 6,
+          f"SEL held: a key and the knobs choose D harmonic minor; saved {got and (got['section'], got['order'], got['pulse'][3])}")
+    check(bool(got) and got["chord"] == (45, 52, 55, 61), f"PLAY held: one key finds A 7, the fifth step of that scale {got and got['chord']}")
+    note = struct.unpack_from("<I", take(first), 40)[0] >> 14 & 127
+    check(note == 62, f"the guide moves D# onto the scale: recorded as {note}")
+    run(4600, "2200:SAVE,2300:A3,2400:A3^,2500:SAVE^", "scale.bin")
+    again = sector("scale.bin")
+    check(mine(again, 3) == got, "after a power cycle it is still that scale; saved as setup 3 it is the same")
+    (DIR / "scale.bin").unlink(missing_ok=True)
+    run(3600, ",".join([tap(1500, "SCL"), "1900:SCL,2500:SCL^", tap(2900, "SAVE")]), "scale.bin")
+    got = mine(sector("scale.bin"), 0)
+    check(bool(got) and got["section"] == 2 and got["order"] == 0, "SEL tapped changes the backing; SEL held only shows the scale")
+    # PLAY stays down: a key for a chord, SEQ puts it in the book, and so on
+    (DIR / "scale.bin").unlink(missing_ok=True)
+    run(6200, ",".join(["1500:PLAY,1900:D4,2000:D4^", tap(2300, "SEQ"), "2700:A#3,2800:A#3^", tap(3100, "SEQ"), "3500:G3,3600:G3^", tap(3900, "SEQ"),
+                        "4300:PLAY^", tap(5200, "SAVE")]), "scale.bin")
+    got = mine(sector("scale.bin"), 0)
+    check(bool(got) and got["pages"] == 3 and got["book"][:3] == [(50, 57, 62, 65), (46, 53, 58, 62), (55, 62, 67, 71)] and not got["flags"] & 8,
+          f"PLAY held: a key and SEQ, three times: D minor, Bb major and G major are in the book {got and got['book'][:3]}")
+    # the lights of the 27 keys are 14 to 40; D minor pentatonic is D F G A C
+    def lights(log):
+        found = re.search(r"LEDs lit: \[(.*?)\], glowing: \[(.*?)\]", log)
+        return [{int(x) for x in group.split(",") if x.strip() and int(x) >= 14} for group in found.groups()]
+    scale = {14 + k for k in range(27) if (53 + k) % 12 in (2, 5, 7, 9, 0)}
+    home = {14 + k for k in range(27) if (53 + k) % 12 == 2}
+    lit, glowing = lights(run(4200, "1500:SCL,1900:D4,2000:D4^,2300:e3:9,2500:e4:1,2800:SCL^"))
+    check(glowing == scale and not lit, f"the guide: the {len(scale)} keys of the scale glow while you play")
+    lit, glowing = lights(run(3400, "1500:SCL,1900:D4,2000:D4^,2300:e3:9"))
+    check(lit | glowing == set(range(14, 41)) and scale - home <= lit <= scale, "SEL held: every key is lit, those of the scale brightly")
+
+
 def usb_in(log):
     return [(int(m[1]), bytes.fromhex(m[2].replace(" ", ""))) for m in re.finditer(r"\[\s*(\d+) ms\] usb in:\s*([0-9A-Fa-f ]+)", log)]
 
@@ -237,5 +276,6 @@ def clock():
 saving()
 takes()
 roles()
+harmony()
 clock()
 sys.exit(1 if failures else 0)

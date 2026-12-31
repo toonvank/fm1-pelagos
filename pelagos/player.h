@@ -10,7 +10,8 @@ enum { SWELL, TONE, BED, HALL, KNOBS };
 enum { TEMPO, SHINE, LOUD, FIGURE, FIGURES = 8, SLOWEST = 40, FASTEST = 180 };   /* the pulse: hold ARP */
 enum { BARS, ORDER, TRANSPOSE };                            /* the chord book: hold SEQ */
 enum { AIR, STORM };                                        /* the weather: hold GLO */
-enum { ALONE };                                             /* playing by itself: hold PLAY */
+enum { ALONE, KIND, KINDS = 8 };                            /* playing by itself, and the chords for one finger: hold PLAY */
+enum { TONIC, MODE, GUIDE, MODES = 16, SHOWN = 1, FITTED }; /* the scale: hold SEL. The guide lights it, or makes every key fit */
 enum { ECHO, TIME, REPEATS, TIMES = 6 };                    /* the tape echo: hold FX */
 enum { ATTACK, RELEASE };                                   /* hold ENV */
 enum { DEPTH, SPEED, DRIFT };                               /* vibrato, and how far it wanders: hold LFO */
@@ -32,7 +33,7 @@ typedef struct {
     uint8_t patch, section, echo, sustain, pedal, wheel, pressure;
     uint8_t chord[CHORD_MAX], count, boom, arp;
     Chord book[BOOK_MAX];
-    int32_t turns[KNOBS], air[KNOBS], own[KNOBS], fx[KNOBS], env[KNOBS], lfo[KNOBS];
+    int32_t turns[KNOBS], air[KNOBS], own[KNOBS], scale[KNOBS], fx[KNOBS], env[KNOBS], lfo[KNOBS];
     uint8_t pages, turning, turn_serial;   /* the book: chords in it, whether it plays, a start counter */
     uint8_t weather, place;                /* on or off, and the picture it belongs to */
     uint8_t follow, halted;                /* another machine's clock, and whether it has stopped us */
@@ -118,19 +119,6 @@ static void catch_chord(Player *p)
     }
 }
 
-/* PLAY held, and one key: a whole chord for one finger. The white keys give the chords of C and
- * of A minor, the black ones major chords. Root, fifth, octave and the third above it. */
-static void find_chord(Player *p, int note)
-{
-    static const uint8_t THIRD[12] = {4, 4, 3, 4, 3, 4, 4, 4, 4, 3, 4, 3};
-    int root = 45 + (note + 120 - 45) % 12;
-    p->chord[0] = (uint8_t)root;
-    p->chord[1] = (uint8_t)(root + 7);
-    p->chord[2] = (uint8_t)(root + 12);
-    p->chord[3] = (uint8_t)(root + 12 + THIRD[note % 12]);
-    p->count = 4;
-}
-
 /* The pitch nearest to NOTE among these pitch classes, a bit each. */
 static int nearest(int note, uint32_t classes)
 {
@@ -141,16 +129,23 @@ static int nearest(int note, uint32_t classes)
     return note;
 }
 
-/* SEQ with keys held puts them on the next page. Returns the page number, 0 if it is full or empty. */
-static int write_page(Player *p)
+/* The chord that is kept goes on the next page. Returns the page number, 0 if the book is full or
+ * there is no chord. */
+static int add_page(Player *p)
 {
-    if (p->pages >= BOOK_MAX) return 0;
-    catch_chord(p);
-    if (!p->count) return 0;
+    if (p->pages >= BOOK_MAX || !p->count) return 0;
     Chord *c = &p->book[p->pages];
     for (int i = 0; i < CHORD_MAX; i++) c->note[i] = p->chord[i];
     c->count = p->count;
     return ++p->pages;
+}
+
+/* SEQ with keys held puts them on the next page. */
+static int write_page(Player *p)
+{
+    if (p->pages >= BOOK_MAX) return 0;
+    catch_chord(p);
+    return add_page(p);
 }
 
 static void player_midi(Player *p, uint8_t st, uint8_t a, uint8_t b)
@@ -181,3 +176,5 @@ static void player_midi(Player *p, uint8_t st, uint8_t a, uint8_t b)
     case 0xe0: p->bend = (a | b << 7) - 8192; break;
     }
 }
+
+#include "harmony.h"

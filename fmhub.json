@@ -1,6 +1,6 @@
 {
   "verify": "hub-c112ad49",
-  "what": "Big, slow synthesizer music with pictures you play. Lean on the keys: brass opens and a choir joins. Record a tune and it follows your chords. One finger finds a whole chord, any button explains itself, and left alone it plays on from your own phrases while a film runs.",
+  "what": "Big, slow synthesizer music with pictures you play. Lean on the keys: brass opens and a choir joins. Record a tune and it follows your chords. Choose a scale: its keys light up and one finger plays its chords. Left alone, it plays on from your own phrases while a film runs.",
   "kinds": ["synth"],
   "play": "https://toonvank.github.io/fm1-pelagos/play/",
   "cheat": "https://github.com/toonvank/fm1-pelagos#play",

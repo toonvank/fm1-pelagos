@@ -69,6 +69,7 @@ static void compose(Alone *h, const Player *p, const Chord *c, float step_ms)
         first = h->count - n;
         for (uint32_t i = 0; i < n; i++) scale |= 1u << h->heard[i].note % 12;
     }
+    if (p->scale[GUIDE]) scale = chord | scale_tones(p);                /* with the guide on, nothing leaves the scale */
     uint32_t size = 3u + dice(&h->seed) % (PHRASE - 2u);
     if (size > n) size = n;
     first += dice(&h->seed) % (n - size + 1u);

@@ -15,14 +15,17 @@ play: there are no recordings and no bitmaps.
 [Play](#play) · [Install](#install) · [Releases](https://github.com/toonvank/fm1-pelagos/releases) ·
 [Builds](https://github.com/toonvank/fm1-pelagos/actions/workflows/firmware.yml)
 
-[emu]: https://joakimeriksson.github.io/fm1-emu/?package=https%3A%2F%2Ftoonvank.github.io%2Ffm1-pelagos%2Fpelagos.fwsc&name=PELAGOS%20v2.0#play
+[emu]: https://joakimeriksson.github.io/fm1-emu/?package=https%3A%2F%2Ftoonvank.github.io%2Ffm1-pelagos%2Fpelagos.fwsc&name=PELAGOS%20v2.1#play
 
 - **Record, and the tune follows the chords.** REC keeps what you play, with the pressure of every
   note. Play two bars, turn to the next chord, and the tune moves along with it. Four layers, each
   with its own sound.
 - **It plays on without you.** Keep a chord, play a tune, and put it down. After 20 seconds the film
   starts, and PELAGOS goes on from the phrases you just played. The keys light up as it plays them.
-- **One finger is enough.** Hold PLAY and press a key: it finds the whole chord.
+- **Scales that light up.** Choose a key and one of 16 scales. Its keys light up, and every key can be
+  made to fit.
+- **One finger is enough.** Hold PLAY and press a key: the chord of the scale on that key, by its
+  name. Triads, sevenths, ninths, sus and more.
 - **Ask it anything.** Hold HOME and press a button, or turn a knob. The screen tells you what it does.
 - **Pictures you play.** Notes light the aurora, raise mountains and send lifts up a pyramid. TONE is
   the light in the picture, HALL its mist, and lightning strikes where you press.
@@ -48,17 +51,17 @@ do something light up. Looking is safe: holding a button stops nothing and erase
 
 | Button | Tap | Hold, and press a lit key | Hold, and turn KNOB1–4 |
 |---|---|---|---|
-| **PLAY** | Keep the chord under your fingers. With no keys held, drop it | **A whole chord for one finger** | How often it plays by itself. 0 is never |
+| **PLAY** | Keep the chord under your fingers. With no keys held, drop it | **A whole chord for one finger** | How often it plays by itself · kind of chord |
 | **REC** | Record. Tap again: it repeats. Again: add a layer | Layers on and off | Level · follow the chords |
 | **EDIT** | The take rests, or plays | *Two seconds: erase the newest layer* | |
-| **SEQ** | With a chord held: add it to the book. Without: the book plays, or rests | Go to a chord | Bars for each chord · order · key |
+| **SEQ** | With a chord held: add it to the book. Without: the book plays, or rests | Go to a chord | Bars for each chord · order · shift, up or down |
 | **ARP** | The bass pulse, on and off | One of eight figures | Tempo · color · level · figure |
 | **GLO** | The weather, on and off | **Lightning there, and a boom.** Low keys are deeper | Level · how much thunder |
 | **FX** | Tape echo, on and off | | Level · time, in step with the tempo · repeats |
 | **ENV** | Sustain, on and off | | How slowly notes begin · how long they ring |
 | **LFO** | Vibrato while you hold it | | Vibrato that stays · its speed · drift |
 | **SAVE** | Wake up like this | Eight setups, below | |
-| **SEL** | Backing: strings, both, or choir | | |
+| **SEL** | Backing: strings, both, or choir | **The scale starts on that key** | Key · scale · guide |
 | **HOME** | The overview | *Hold it and press anything: it explains* | |
 
 **Only EDIT erases,** and the screen names what will go. Hold it for two seconds: the newest layer is
@@ -93,10 +96,35 @@ holding any keys, and the book plays. Press it again and the last chord stays. S
 
 To play the book by hand, let it rest, hold **SEQ** and press the lit keys.
 
+### Scales and chords
+
+![Three screens and the keys: D harmonic minor is chosen and its keys are bright; one finger plays A 7; the screen names the chord](docs/media/scales.png)
+
+**Hold SEL** and the keys show the scale: its tones are bright, and the key note beats. Press any key
+and the scale starts there. **KNOB2** chooses the scale, **KNOB3** the guide:
+
+- **OFF**: the scale shows only while you hold SEL or PLAY.
+- **LIT**: the keys of the scale glow while you play.
+- **FIT**: every key plays a note of the scale. A key outside it plays its neighbour.
+
+The scales are major, minor, dorian, phrygian, lydian, mixolydian, harmonic minor, melodic minor,
+pentatonic, minor pentatonic, blues, spanish, byzantine, hungarian minor, japanese and whole tone.
+
+**Hold PLAY and press a key** for the chord that the scale has on that key. In C major, D gives
+D minor and G gives G major. A key outside the scale gives a major chord. **KNOB2** chooses the kind:
+triads, sevenths, ninths, sus 2, sus 4, sixths, add 9 or open fifths.
+
+The screen names every chord, also the ones you hold yourself: `E minor 7`, `F major / A`.
+
+**A progression with one finger:** keep PLAY down, press a key, press **SEQ**, and that chord is in
+the book. Do it again for the next one.
+
+With the guide on, a take that follows the chords and what PELAGOS plays by itself stay in the scale.
+
 ### Setups
 
-**Tap SAVE** and PELAGOS wakes up as it is now: the sound, the chord, the book, the pulse, the weather
-and the take. **Hold SAVE** and the first eight white keys become eight setups:
+**Tap SAVE** and PELAGOS wakes up as it is now: the sound, the chord, the book, the pulse, the weather,
+the scale and the take. **Hold SAVE** and the first eight white keys become eight setups:
 
 - press a dim key to save there (everything but the take);
 - press a lit key to load it;
@@ -188,7 +216,7 @@ git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
 With [fm1-emu](https://github.com/joakimeriksson/fm1-emu) built as well:
 
 ```sh
-python3 tests/emu.py /path/to/fm1-live     # saving, power cuts, the take, held buttons, MIDI clock
+python3 tests/emu.py /path/to/fm1-live     # saving, power cuts, the take, the scale, MIDI clock
 sh tests/film.sh /path/to/fm1-live         # the demo video, from the real firmware
 ```
 
@@ -196,6 +224,7 @@ sh tests/film.sh /path/to/fm1-live         # the demo video, from the real firmw
 |---|---|
 | [`pelagos/sound.h`](pelagos/sound.h) | The voices, the backing and the mix |
 | [`pelagos/pulse.h`](pelagos/pulse.h) | The clock, the chord book and the bass |
+| [`pelagos/harmony.h`](pelagos/harmony.h) | The scales, the chords of one finger, and what chords are called |
 | [`pelagos/take.h`](pelagos/take.h) | What REC records, and how it follows the chords |
 | [`pelagos/alone.h`](pelagos/alone.h) | What it remembers of you, and how it plays on |
 | [`pelagos/weather.h`](pelagos/weather.h) | Rain, waves, wind and thunder |
