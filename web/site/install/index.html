@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install PELAGOS on an FM-1</title>
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <main class="text">
+    <a href="../">PELAGOS</a>
+    <h1>Install PELAGOS on your FM-1</h1>
+    <p>This replaces the firmware that is on it now. Use desktop Chrome or Edge.</p>
+    <ol>
+      <li>Save your sounds and recordings elsewhere first.</li>
+      <li>Close other programs that use MIDI. Connect one FM-1 with a USB data cable and switch it on.</li>
+      <li>Press the button, allow MIDI, and check that the page names your FM&#8209;1 before you confirm.</li>
+      <li>Leave the cable in and this page open until the FM-1 starts again.</li>
+    </ol>
+    <div id="installer">Loading the installer…</div>
+    <p>If it stops half way, leave the FM-1 connected and press the button again: it waits in update mode until the install is complete.</p>
+    <p>Tested in the emulator. It has not been confirmed on a real FM-1 yet.</p>
+    <p><a href="https://github.com/toonvank/fm1-pelagos#install">Other ways to install, and how to go back</a> ·
+       <a href="https://github.com/toonvank/fm1-pelagos/releases/tag/v1.0">Download and checksum</a></p>
+    <footer>Installer: <a href="https://github.com/joakimeriksson/fm1-dock/tree/2358f4f54eb515f7dc9096b0ee8c732c1b96ac8e/docs/install">fm1-dock</a> by Joakim Eriksson, based on Felucca ·
+      <a href="https://github.com/toonvank/fm1-pelagos/blob/main/LICENSING.md">GPL-3.0-only and credits</a></footer>
+  </main>
+  <script type="module">
+    import { FIRMWARES, installButton } from "./fm1install.js";
+    FIRMWARES.pelagos = { name: "PELAGOS" };
+    installButton(document.getElementById("installer"), "pelagos");
+  </script>
+</body>
+</html>
