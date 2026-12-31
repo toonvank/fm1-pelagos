@@ -451,7 +451,7 @@ static void draw_help(uint32_t page, Col accent)
 {
     static const char *const ROWS[2][12][2] = {{
         {"PRESETS", "the sound"}, {"PLAY", "keep / drop a chord"}, {"SEQ", "the chord book"}, {"ARP", "the pulse"},
-        {"GLO", "the weather"}, {"SCL", "strings or choir"}, {"ALGORITHM", "slide the pitch"}, {"LFO", "hold for vibrato"},
+        {"GLO", "the weather"}, {"SEL", "strings or choir"}, {"ALGORITHM", "slide the pitch"}, {"LFO", "hold for vibrato"},
         {"REC", "a boom, and lightning"}, {"EDIT", "next picture"}, {"ENV  FX", "sustain, echo"}, {"OCT- OCT+", "move the keys"},
     }, {
         {"PLAY", "+ KNOB1: how often it"}, {"", "plays on when left alone"}, {"ARP", "+ knobs shape the pulse"}, {"SEQ", "with a chord: add it"},

@@ -14,7 +14,7 @@ its own moving picture. The FM-1 makes all of it while you play: there are no re
 [Play](#play) · [Install](#install) · [Releases](https://github.com/toonvank/fm1-pelagos/releases) ·
 [Builds](https://github.com/toonvank/fm1-pelagos/actions/workflows/firmware.yml)
 
-[emu]: https://joakimeriksson.github.io/fm1-emu/?package=https%3A%2F%2Ftoonvank.github.io%2Ffm1-pelagos%2Fpelagos.fwsc&name=PELAGOS%20v1.0#play
+[emu]: https://joakimeriksson.github.io/fm1-emu/?package=https%3A%2F%2Ftoonvank.github.io%2Ffm1-pelagos%2Fpelagos.fwsc&name=PELAGOS%20v1.0.1#play
 
 - **It plays on without you.** Keep a chord, play a tune, and put it down. After 20 seconds the film
   starts, and PELAGOS goes on from the phrases you just played, moved onto the chord that sounds.
@@ -46,7 +46,7 @@ its own moving picture. The FM-1 makes all of it while you play: there are no re
 | **ARP** | The bass pulse, on and off |
 | **GLO** | The weather, on and off |
 | **REC** | One deep boom |
-| **SCL** | Backing: strings, strings and choir, or choir |
+| **SEL** | Backing: strings, strings and choir, or choir |
 | **ALGORITHM** | Slide the pitch. It springs back by itself |
 | **LFO** | Vibrato while you hold it |
 | **ENV** / **FX** | Sustain / tape echo |
