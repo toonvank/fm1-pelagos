@@ -139,7 +139,8 @@ RESCUE. Then install again.
 PELAGOS leaves the saved settings of OXIDE and others that share this memory as they are.
 
 Every release has a `SHA256SUMS` file. The package was built and signed by GitHub from this source;
-check that with `gh attestation verify pelagos.fwsc --repo toonvank/fm1-pelagos`.
+check that with
+`gh attestation verify pelagos.fwsc --repo toonvank/fm1-pelagos --signer-repo zvenson/fm1-build`.
 
 ## Build
 
