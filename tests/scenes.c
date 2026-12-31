@@ -33,7 +33,7 @@ static void show(void)
 
 int main(int argc, char **argv)
 {
-    static const char *const TITLE[] = {"CITY BRASS", "SOLO HORN", "RAIN GLASS", "SILK STRINGS", "GHOST CHOIR", "NIGHT BRASS", "DUSTY PIANO", "TIMPANI", "PELAGOS", "", "", "", "", ""};
+    static const char *const TITLE[] = {"CITY BRASS", "SOLO HORN", "RAIN GLASS", "SILK STRINGS", "GHOST CHOIR", "NIGHT BRASS", "DUSTY PIANO", "TIMPANI", "DESERT REED", "ICE VOICE", "NEW WORLD", "DEEP BELLS", "", "", "", ""};
     static const uint8_t TUNE[] = {4, 7, 11, 16, 14, 11, 7, 9};
     if (argc < 4) return 1;
     uint32_t from = (uint32_t)atoi(argv[1]), to = (uint32_t)atoi(argv[2]), step = (uint32_t)atoi(argv[3]);
@@ -41,7 +41,7 @@ int main(int argc, char **argv)
         uint32_t shot = 0, began = 0;
         for (uint32_t ms = 0; ms < to; ms += step) {
             View v = {.ms = ms + 50000, .since = ms - began, .title = "", .sound = (uint8_t)(shot / SHOTS % PATCHES),
-                      .chord = 1u << 0 | 1u << 7 | 1u << 11, .level = 90, .note = 60, .film = 1, .root = 2, .swing = (uint16_t)(ms * 3)};
+                      .chord = 1u << 0 | 1u << 7 | 1u << 11, .level = 90, .note = 60, .film = 1, .wet = 0, .root = 2, .swing = (uint16_t)(ms * 3)};
             if (!film_shot(&v, shot)) { shot++; began = ms; v.since = 0; film_shot(&v, shot); }
             for (uint32_t s = 0; s < STRIPS; s++) { scene_strip(s, &v); cv_blit(0, s * STRIP); }
             if (ms >= from) show();

@@ -4,18 +4,23 @@
 #pragma once
 #include <stdint.h>
 
-enum { SUN, HORN, GLASS, SILK, CHOIR, NIGHT, DUST, DRUM, PATCHES };
+enum { SUN, HORN, GLASS, SILK, CHOIR, NIGHT, DUST, DRUM, REED, VOICE, WORLD, BELL, PATCHES };
 enum { STRINGS, BOTH, VOICES, SECTIONS };
 enum { SWELL, TONE, BED, HALL, KNOBS };
-enum { TEMPO, SHINE, LOUD, FIGURE, FIGURES = 4, SLOWEST = 40, FASTEST = 180 };   /* the pulse: hold ARP */
+enum { TEMPO, SHINE, LOUD, FIGURE, FIGURES = 8, SLOWEST = 40, FASTEST = 180 };   /* the pulse: hold ARP */
 enum { BARS, ORDER, TRANSPOSE };                            /* the chord book: hold SEQ */
 enum { AIR, STORM };                                        /* the weather: hold GLO */
 enum { ALONE };                                             /* playing by itself: hold PLAY */
-enum { LIVE_COUNT = 8, CHORD_MAX = 4, BOOK_MAX = 8, MIDI_BASE = 27 };
+enum { ECHO, TIME, REPEATS, TIMES = 6 };                    /* the tape echo: hold FX */
+enum { ATTACK, RELEASE };                                   /* hold ENV */
+enum { DEPTH, SPEED, DRIFT };                               /* vibrato, and how far it wanders: hold LFO */
+enum { LIVE_COUNT = 10, CHORD_MAX = 4, BOOK_MAX = 8 };
+/* Who holds a key: the panel 0..26, MIDI from 27, the take from 160, and 254 and 255 when left alone. */
+enum { MIDI_BASE = 27, TAKE_ID = 160, GHOST = 254 };
 
 typedef struct {
     uint32_t serial;
-    uint8_t id, note, velocity, patch, touch, down, active;
+    uint8_t id, note, velocity, patch, touch, down, active, loud;       /* loud: 100, or the level of the take */
 } Key;
 
 typedef struct { uint8_t note[CHORD_MAX], count; } Chord;
@@ -27,18 +32,26 @@ typedef struct {
     uint8_t patch, section, echo, sustain, pedal, wheel, pressure;
     uint8_t chord[CHORD_MAX], count, boom, arp;
     Chord book[BOOK_MAX];
-    int32_t turns[KNOBS], air[KNOBS], own[KNOBS];
+    int32_t turns[KNOBS], air[KNOBS], own[KNOBS], fx[KNOBS], env[KNOBS], lfo[KNOBS];
     uint8_t pages, turning, turn_serial;   /* the book: chords in it, whether it plays, a start counter */
     uint8_t weather, place;                /* on or off, and the picture it belongs to */
     uint8_t follow, halted;                /* another machine's clock, and whether it has stopped us */
+    uint8_t timed, silenced;               /* the take needs the clock; counts MIDI's "all notes off" */
+    uint8_t jump, jump_to, strike;         /* counts jumps in the book, and where to; the key that called the boom */
     uint32_t ticks;                        /* that clock: 24 a beat, from its start */
     float sixteenth;                       /* the length of a step by that clock, in frames */
 } Player;
 
 static const Player initial = { .knob = {62, 54, 60, 72}, .pulse = {87, 48, 60, 0},
-                                .turns = {2, 0, 0}, .air = {45, 40}, .own = {50}, .sixteenth = 7600.0f, .section = BOTH, .echo = 1 };
+                                .turns = {2, 0, 0}, .air = {45, 40}, .own = {50}, .fx = {50, 2, 40}, .env = {50, 50}, .lfo = {0, 50, 30}, .strike = 13, .sixteenth = 7600.0f, .section = BOTH, .echo = 1 };
 
 static int clampi(int n, int lo, int hi) { return n < lo ? lo : n > hi ? hi : n; }
+static int by_hand(const Key *k) { return k->id < TAKE_ID; }
+static int by_take(const Key *k) { return k->id >= TAKE_ID && k->id < GHOST; }
+/* Two filtered ranks take the most time of all: eight of these at once. */
+enum { HEAVY = 8 };
+static int heavy(int patch) { return patch == SUN || patch == NIGHT || patch == WORLD; }
+static int one_voice(int patch) { return patch == HORN || patch == REED || patch == VOICE; }
 
 static void release_pedal(Player *p)
 {
@@ -47,31 +60,39 @@ static void release_pedal(Player *p)
             if (!p->key[i].down) p->key[i].active = 0;
 }
 
-static void key_change(Player *p, uint8_t id, uint8_t note, uint8_t velocity)
+static void key_start(Player *p, uint8_t id, uint8_t note, uint8_t velocity, uint8_t patch)
 {
-    Key *pick = p->key;
+    int take = id >= TAKE_ID && id < GHOST, best = 9, crowd = 0;
+    for (int i = 0; i < LIVE_COUNT; i++) crowd += p->key[i].active && heavy(p->key[i].patch);
+    crowd = crowd >= HEAVY && heavy(patch);
+    Key *pick = 0;
     for (int i = 0; i < LIVE_COUNT; i++) {
         Key *k = &p->key[i];
         if (k->id == id && k->active) {
             if (!velocity) {
                 k->down = k->touch = 0;
-                k->active = p->sustain || p->pedal;
+                k->active = !take && (p->sustain || p->pedal);
                 return;
             }
             pick = k;
             break;
         }
-        /* Prefer an old tail, then a sustained note, then the oldest finger. */
-        int rank = k->active + k->down, best = pick->active + pick->down;
-        if (rank < best || (rank == best && p->serial - k->serial > p->serial - pick->serial))
+        if (crowd && !(k->active && heavy(k->patch))) continue;
+        if (take && k->down && !by_take(k)) continue;  /* the take never cuts off what somebody plays */
+        /* Prefer an old tail, then a sustained note, then one of the take, then the oldest finger. */
+        int rank = k->active + k->down + (k->down && !by_take(k));
+        if (!pick || rank < best || (rank == best && p->serial - k->serial > p->serial - pick->serial)) {
             pick = k;
+            best = rank;
+        }
     }
-    if (velocity) {
+    if (velocity && pick) {
         p->serial++;
         if (!p->serial) p->serial++;
-        *pick = (Key){p->serial, id, note, velocity, p->patch, 0, 1, 1};
+        *pick = (Key){p->serial, id, note, velocity, patch, 0, 1, 1, 100};
     }
 }
+static void key_change(Player *p, uint8_t id, uint8_t note, uint8_t velocity) { key_start(p, id, note, velocity, p->patch); }
 
 static void touch_key(Player *p, uint8_t id, uint8_t value)
 {
@@ -89,12 +110,35 @@ static void catch_chord(Player *p)
         int next = 128;
         for (int i = 0; i < LIVE_COUNT; i++) {
             const Key *k = &p->key[i];
-            if (k->down && k->note > last && k->note < next) next = k->note;
+            if (k->down && by_hand(k) && k->note > last && k->note < next) next = k->note;
         }
         if (next == 128) break;
         p->chord[p->count++] = (uint8_t)next;
         last = next;
     }
+}
+
+/* PLAY held, and one key: a whole chord for one finger. The white keys give the chords of C and
+ * of A minor, the black ones major chords. Root, fifth, octave and the third above it. */
+static void find_chord(Player *p, int note)
+{
+    static const uint8_t THIRD[12] = {4, 4, 3, 4, 3, 4, 4, 4, 4, 3, 4, 3};
+    int root = 45 + (note + 120 - 45) % 12;
+    p->chord[0] = (uint8_t)root;
+    p->chord[1] = (uint8_t)(root + 7);
+    p->chord[2] = (uint8_t)(root + 12);
+    p->chord[3] = (uint8_t)(root + 12 + THIRD[note % 12]);
+    p->count = 4;
+}
+
+/* The pitch nearest to NOTE among these pitch classes, a bit each. */
+static int nearest(int note, uint32_t classes)
+{
+    for (int d = 0; d < 7; d++) {
+        if (classes >> ((note - d + 120) % 12) & 1u) return note - d;
+        if (classes >> ((note + d + 120) % 12) & 1u) return note + d;
+    }
+    return note;
 }
 
 /* SEQ with keys held puts them on the next page. Returns the page number, 0 if it is full or empty. */
@@ -126,6 +170,7 @@ static void player_midi(Player *p, uint8_t st, uint8_t a, uint8_t b)
         case 120: case 123:
             for (int i = 0; i < LIVE_COUNT; i++) p->key[i].active = p->key[i].down = 0;
             p->turning = 0;
+            p->silenced++;
             p->count = p->sustain = p->pedal = p->wheel = p->pressure = 0;
             p->ribbon = p->bend = 0;
             break;

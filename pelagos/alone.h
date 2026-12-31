@@ -4,7 +4,7 @@
  * onto the chord that sounds, and plays it a little slower and softer. */
 #pragma once
 
-enum { MEMORY = 24, PHRASE = 6, GHOST = 254 };          /* its keys are 254 and 255; MIDI ends at 154 */
+enum { MEMORY = 24, PHRASE = 6 };                       /* its keys are GHOST and the one after it */
 typedef struct { uint8_t note, velocity, press; uint16_t gap, length; } Heard;
 typedef struct {
     Heard heard[MEMORY], phrase[PHRASE];
@@ -23,7 +23,7 @@ static void remember(Alone *h, const Player *p, uint32_t ms)
         const Key *k = 0;
         for (int i = 0; i < LIVE_COUNT; i++) {
             const Key *one = &p->key[i];
-            if (!one->down || one->id >= GHOST) continue;
+            if (!one->down || !by_hand(one)) continue;
             if (one->serial == h->open) {
                 Heard *last = &h->heard[(h->count - 1u) % MEMORY];
                 last->length = (uint16_t)clampi((int)(ms - h->on_at), 90, 4000);
@@ -53,15 +53,6 @@ static void forget_chord(Alone *h)
 {
     if (h->cluster > 1u && h->count) h->count--;
     h->cluster = h->open = 0;
-}
-
-static int nearest(int note, uint32_t classes)
-{
-    for (int d = 0; d < 7; d++) {
-        if (classes >> ((note - d + 120) % 12) & 1u) return note - d;
-        if (classes >> ((note + d) % 12) & 1u) return note + d;
-    }
-    return note;
 }
 
 static void compose(Alone *h, const Player *p, const Chord *c, float step_ms)

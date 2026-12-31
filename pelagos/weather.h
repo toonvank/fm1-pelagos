@@ -4,8 +4,8 @@
 #pragma once
 
 /* The pictures. The first ones belong to the sounds, in the same order. */
-enum { CITY, EYE, STREET, SUNSET, ROOF, ROOM, PIANO, TEMPLE, PYRAMIDS, PICTURES,      /* EDIT reaches these */
-       FLIGHT = PICTURES, AURORA, PLANET, SHIP, RUNNERS, SCENES };                    /* only the film these */
+enum { CITY, EYE, STREET, SUNSET, ROOF, ROOM, PIANO, TEMPLE, PYRAMIDS, AURORA, SHIP, PLANET,
+       WINDOW, SIGNAL, FLIGHT, RUNNERS, SCENES };
 
 typedef struct {
     uint8_t hiss, body, hum, drops;   /* rain; wind and waves; the rumble below; single drops */
@@ -28,6 +28,8 @@ static const Air AIRS[SCENES] = {
     [PLANET]   = {  0,  40, 230,   0, 150,   5,  130, 120,   0},
     [SHIP]     = { 40, 180,  90,   0, 230,  17,  380,  30,  40},
     [RUNNERS]  = { 90, 170,  40,   0, 225,  15,  640,   0,   0},
+    [WINDOW]   = { 84,  40,  90, 130,  70,   9,  520,   0,  60},      /* rain on the glass */
+    [SIGNAL]   = {  0,  46, 200,   0, 150,   6,  150, 120,   0},
 };
 
 typedef struct {

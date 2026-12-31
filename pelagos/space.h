@@ -3,10 +3,12 @@
  * The delay memory lives in the FM-1 audio pool. All indices are in frames. */
 #pragma once
 
+enum { TAPE = 45056 };                                 /* 1.02 s of tape */
 typedef struct {
-    float ensemble[2048], echo[22789];
+    int16_t echo[TAPE];                                /* 1.0 is 16384 */
+    float ensemble[2048];
     float diffuser[4][1024], line[8][4096];
-    float damping[8], low, dull, echo_mix;
+    float damping[8], low, dull, echo_mix, wet, back;  /* back: how far behind the head reads */
     float mod[4], delta[4];
     uint32_t lfo[4], time, tape;
 } Space;
@@ -36,9 +38,22 @@ static inline float diffuse(float *buffer, uint32_t t, uint32_t delay, float x)
     return y;
 }
 
-static void space_tick(Space *s, float *l, float *r, float hall, int echo)
+static inline float tape_at(const Space *s, float back)
 {
-    uint32_t t = s->time++, e = s->tape;
+    uint32_t n = (uint32_t)back;
+    int32_t i = (int32_t)(s->tape - n), j;
+    if (i < 0) i += TAPE;
+    j = i ? i - 1 : TAPE - 1;
+    float x = (float)s->echo[i];
+    return (x + ((float)s->echo[j] - x) * (back - (float)n)) * (1.0f / 16384.0f);
+}
+
+/* What the echo is set to: heard or not, its level, its length in frames, what goes round again. */
+typedef struct { float on, level, length, again; } Tape;
+
+static void space_tick(Space *s, float *l, float *r, float hall, float feedback, const Tape *tape)
+{
+    uint32_t t = s->time++;
     for (int j = 0; j < 4; j++) s->mod[j] += s->delta[j];
 
     float centre = (*l + *r) * .5f;
@@ -50,12 +65,16 @@ static void space_tick(Space *s, float *l, float *r, float hall, int echo)
     float right = .90f * *r + .23f * b + .11f * c;
 
     /* Two reads of the same tape, with repeats sent through a treble cut. */
-    float late = s->echo[e];
-    float early = s->echo[e < 15187u ? e + 7602u : e - 15187u];
-    s->echo_mix += .001f * ((float)echo - s->echo_mix);
-    s->dull += .31f * (centre * s->echo_mix + .42f * late - s->dull);
-    s->echo[e] = s->dull;
-    s->tape = e == 22788u ? 0u : e + 1u;
+    s->back += .00012f * (tape->length - s->back);     /* another length: the tape speeds up or drags */
+    float late = tape_at(s, s->back), early = tape_at(s, s->back * .3333f);
+    s->echo_mix += .001f * (tape->on - s->echo_mix);
+    s->wet += .001f * (tape->level - s->wet);
+    s->dull += .31f * (centre * s->echo_mix + tape->again * late - s->dull);
+    float write = s->dull * 16384.0f;
+    s->echo[s->tape] = (int16_t)(write > 32000.0f ? 32000.0f : write < -32000.0f ? -32000.0f : write);
+    if (++s->tape == TAPE) s->tape = 0;
+    late *= s->wet;
+    early *= s->wet;
     left += .29f * early + .08f * late;
     right += .29f * late + .08f * early;
 
@@ -69,7 +88,7 @@ static void space_tick(Space *s, float *l, float *r, float hall, int echo)
     y = diffuse(s->diffuser[3], t, 829, y);
 
     /* Hadamard feedback. Two slightly moving paths break up stationary modes.
-     * 0.323 * sqrt(8) < 1, including at the largest hall setting. */
+     * FEEDBACK is .273 + .050 h + .014 h^4: at most .337, and .337 * sqrt(8) < 1. */
     float z[8];
     z[0] = tap(s->line[0], t, 4095, 1789.0f + s->mod[2]);
     z[1] = tap(s->line[1], t, 4095, 2039.0f + s->mod[3]);
@@ -89,7 +108,6 @@ static void space_tick(Space *s, float *l, float *r, float hall, int echo)
     float a4 = d4 + d5, a5 = d4 - d5, a6 = d6 + d7, a7 = d6 - d7;
     float b0 = a0 + a2, b1 = a1 + a3, b2 = a0 - a2, b3 = a1 - a3;
     float b4 = a4 + a6, b5 = a5 + a7, b6 = a4 - a6, b7 = a5 - a7;
-    float feedback = .273f + .050f * hall;
     uint32_t w = t & 4095u;
     x *= .245f;
     y *= .245f;

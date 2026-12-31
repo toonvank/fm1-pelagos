@@ -4,7 +4,7 @@
 # film.sh FM1_LIVE [MS]      writes out/demo/pelagos-demo.mp4 and .wav
 set -eu
 cd "$(dirname "$0")/.."
-LIVE=$(realpath "$1"); MS=${2:-162000}
+LIVE=$(realpath "$1"); MS=${2:-186000}
 mkdir -p out/demo/work
 python3 tests/demo.py > out/demo/keys.txt
 cd out/demo

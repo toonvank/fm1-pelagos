@@ -5,6 +5,7 @@
 #include <string.h>
 #include "sound.h"
 #include "alone.h"
+#include "take.h"
 
 static Player p;
 static Synth synth;
@@ -64,10 +65,10 @@ static void test_play(void)
     for (int i = 0; i < 66; i++) block();
     key_change(&p, 12, 65, 110);
     block();
-    assert(synth.horn.pitch > 61.0f && synth.horn.pitch < 65.0f && synth.horn.amp > .90f);
+    assert(synth.solo[0].pitch > 61.0f && synth.solo[0].pitch < 65.0f && synth.solo[0].amp > .90f);
     key_change(&p, 12, 65, 0);
     block();
-    assert(synth.horn.key.note == 61);
+    assert(synth.solo[0].key.note == 61);
     key_change(&p, 8, 61, 0);
     catch_chord(&p);
     assert(!p.count);
@@ -272,6 +273,197 @@ static void test_alone(void)
     }
 }
 
+/* ---- the take: the main loop's part, one pass for each block of sound */
+static Take take;
+static uint32_t now_ms, passes;
+typedef struct { uint32_t ms; int32_t clock; uint8_t note, patch; } Event;
+static Event event[400];
+static int events;
+
+static int32_t clock_units(void)
+{
+    const Pulse *u = &synth.pulse;
+    if (!u->on || u->steps == ~0u) return -1;
+    return (int32_t)(u->steps * UNITS) + clampi((int)((1.0f - u->wait / u->length) * (float)UNITS), 0, UNITS - 1);
+}
+
+static void pass(void)
+{
+    block();
+    now_ms = 5000u + (uint32_t)((double)++passes * 256.0 / 44.1);
+    uint32_t serial = p.serial;
+    int32_t clock = clock_units();
+    take_pass(&take, &p, &synth.now, clock, now_ms);
+    for (int k = 0; k < LIVE_COUNT; k++)
+        if (p.key[k].serial > serial && by_take(&p.key[k]) && events < 400)
+            event[events++] = (Event){now_ms, clock, p.key[k].note, p.key[k].patch};
+}
+static void wait_ms(uint32_t ms) { for (uint32_t end = now_ms + ms; now_ms < end; ) pass(); }
+static void tap_rec(void) { assert(take_rec(&take, &p, clock_units(), now_ms)); }
+static void hit(int id, int note, uint32_t length, int press)
+{
+    key_change(&p, (uint8_t)id, (uint8_t)note, 90);
+    for (uint32_t began = now_ms; now_ms - began < length; pass())
+        touch_key(&p, (uint8_t)id, (uint8_t)(press * (int)(now_ms - began) / (int)length));
+    key_change(&p, (uint8_t)id, (uint8_t)note, 0);
+}
+static void fresh_take(void)
+{
+    reset();
+    take_empty(&take);
+    take = (Take){.knob = {100, 1}, .silenced = p.silenced};
+    now_ms = 5000;
+    passes = 0;
+    events = 0;
+    pass();
+}
+
+static void test_take(void)
+{
+    /* without a clock: any length, and it comes back as it was played */
+    fresh_take();
+    tap_rec();
+    wait_ms(700);                              /* it waits for the first note */
+    uint32_t began = now_ms;
+    hit(3, 62, 400, 0); wait_ms(130); hit(4, 69, 1500, 110); hit(5, 67, 300, 0); wait_ms(500);
+    uint32_t length = now_ms - began;
+    tap_rec();
+    assert(take.layers == 1 && take.count == 3 && !take.timed);
+    wait_ms(3 * length - 100);
+    assert(events == 9);
+    static const uint8_t TUNE[3] = {62, 69, 67};
+    static const uint32_t WHEN[3] = {0, 530, 2030};
+    for (int i = 0; i < 9; i++) {
+        int off = (int)(event[i].ms - began - (uint32_t)(i / 3 + 1) * length - WHEN[i % 3]);
+        assert(event[i].note == TUNE[i % 3] && off > -12 && off < 26);
+    }
+    while (events < 11) pass();                /* the long note, half way: its pressure swells as before */
+    wait_ms(750);
+    int touch = 0;
+    for (int k = 0; k < LIVE_COUNT; k++) if (by_take(&p.key[k]) && p.key[k].down) touch = p.key[k].touch;
+    assert(touch > 45 && touch < 66);
+    /* what is in the flash is the same take */
+    static Packed packed;
+    static Take back;
+    take_pack(&take, &packed);
+    assert(sizeof packed == 712 && take_unpack(&back, &packed) && back.count == 3 && back.length == take.length);
+    for (int i = 0; i < 3; i++) {
+        const TakeNote *a = &take.note[i], *b = &back.note[i];
+        assert(a->at == b->at && a->note == b->note && a->length == b->length && abs(a->velocity - b->velocity) < 4);
+        for (int age = 0; age < a->length; age += 9) assert(abs(pressed_then(a, age) - pressed_then(b, age)) < 20);
+    }
+    /* rests, plays, and goes */
+    take.resting = 1;
+    pass();
+    for (int k = 0; k < LIVE_COUNT; k++) assert(!p.key[k].down);
+    events = 0;
+    wait_ms(4000);
+    assert(!events);
+    take_erase(&take, &p);
+    assert(!take.count && !take.layers);
+    puts("PASS  a take repeats with its timing and its pressure, and fits in the flash");
+
+    /* by the clock: whole bars, a tempo that changes, chords that change */
+    fresh_take();
+    static const Chord *BOOK[2] = {&AM, &DM};
+    for (int c = 0; c < 2; c++) p.book[c] = *BOOK[c];
+    p.pages = 2;
+    p.turning = 1;
+    p.turns[BARS] = 2;
+    while (clock_units() < 0) pass();
+    tap_rec();
+    while (clock_units() < 8) pass();
+    hit(1, 69, 400, 60); while (clock_units() < 4 * UNITS) pass();
+    hit(2, 71, 300, 0); while (clock_units() < 8 * UNITS) pass();
+    hit(3, 72, 900, 90); while (clock_units() < 20 * UNITS) pass();
+    hit(4, 76, 700, 90); while (clock_units() < 33 * UNITS) pass();
+    tap_rec();                                 /* a little late: still two bars */
+    assert(take.timed && take.length == 2 * BAR && take.count == 4);
+    static const uint8_t OVER_A[4] = {69, 71, 72, 76}, OVER_D[4] = {74, 76, 77, 81};
+    static const int AT[4] = {0, 4, 8, 20};
+    for (int round = 1; round < 7; round++) {
+        if (round == 3) p.pulse[TEMPO] = 132;
+        events = 0;
+        while (clock_units() < (round + 1) * 2 * BAR - 4) pass();
+        assert(events >= 3 && events <= 4);
+        for (int i = 4 - events, e = 0; e < events; i++, e++) {
+            int late = event[e].clock - round * 2 * BAR - AT[i] * UNITS;
+            if (event[e].note != (round & 1 ? OVER_D : OVER_A)[i]) printf("round %d note %d: %d at %d (late %d) harmony %x was %x\n", round, i, event[e].note, event[e].clock, late, take.chord, take.harmony[take.note[i].on]), fflush(stdout);
+            assert(event[e].note == (round & 1 ? OVER_D : OVER_A)[i]);
+            assert(late >= 0 && late < 12 + (round == 1 && !e ? 40 : 0));
+        }
+    }
+    p.turns[TRANSPOSE] = 3;                    /* the whole book three semitones up: the tune too */
+    events = 0;
+    while (clock_units() < 8 * 2 * BAR - 4) pass();
+    for (int e = 0; e < events; e++) assert(event[e].note == OVER_D[e] + 3);
+    take.knob[TAKE_FOLLOWS] = 0;
+    events = 0;
+    while (clock_units() < 9 * 2 * BAR - 4) pass();
+    for (int e = 0; e < events; e++) assert(event[e].note == OVER_A[e]);
+    take.knob[TAKE_FOLLOWS] = 1;
+    p.turns[TRANSPOSE] = 0;
+    puts("PASS  by the clock it keeps whole bars, follows the tempo and moves with the chords");
+
+    /* a layer with another sound; layers can be silent; the hands always win */
+    p.patch = REED;
+    tap_rec();
+    hit(6, 81, 500, 100); wait_ms(200); hit(7, 79, 500, 0);
+    tap_rec();
+    assert(take.layers == 2 && take.count == 6);
+    wait_ms(4000);
+    int reeds = 0, others = 0;
+    events = 0;
+    wait_ms(8000);
+    for (int e = 0; e < events; e++) if (event[e].patch == REED) reeds++; else others++;
+    assert(reeds >= 3 && others >= 6);
+    take.muted = 1;
+    pass();
+    events = 0;
+    wait_ms(6000);
+    assert(events);
+    for (int e = 0; e < events; e++) assert(event[e].patch == REED);
+    take.muted = 0;
+    p.patch = SILK;
+    for (int i = 0; i < LIVE_COUNT; i++) key_change(&p, (uint8_t)(10 + i), (uint8_t)(48 + 2 * i), 80);
+    events = 0;
+    wait_ms(6000);
+    int mine = 0;
+    for (int k = 0; k < LIVE_COUNT; k++) mine += p.key[k].down && by_hand(&p.key[k]);
+    assert(mine == LIVE_COUNT && !events);     /* ten fingers, ten voices */
+    for (int i = 0; i < LIVE_COUNT; i++) key_change(&p, (uint8_t)(10 + i), (uint8_t)(48 + 2 * i), 0);
+    take_erase(&take, &p);
+    assert(take.layers == 1 && take.count == 4);
+    p.turning = 0;                             /* the clock goes on for the take alone */
+    wait_ms(1000);
+    assert(synth.pulse.on);
+    catch_chord(&p);
+    assert(!p.count);                          /* PLAY never keeps what the take plays */
+    player_midi(&p, 0xb0, 123, 0);
+    wait_ms(100);
+    assert(take.resting && !synth.pulse.on);
+    puts("PASS  layers with their own sounds, silent layers, and the hands come first");
+
+    fresh_take();                              /* too many notes: it closes by itself and plays */
+    tap_rec();
+    for (int i = 0; i < 90 && !take.layers; i++) hit(i & 7, 60 + i % 12, 60, 0);
+    assert(take.layers == 1 && take.count == TAKE_NOTES && take.full);
+    puts("PASS  a full take closes itself");
+}
+
+/* A chord for one finger, on every key */
+static void test_finder(void)
+{
+    reset();
+    for (int note = 40; note < 90; note++) {
+        find_chord(&p, note);
+        int third = p.chord[3] - p.chord[2];
+        assert(p.count == 4 && p.chord[0] % 12 == note % 12 && p.chord[0] >= 45 && p.chord[0] < 57);
+        assert(p.chord[1] - p.chord[0] == 7 && p.chord[2] - p.chord[0] == 12 && (third == 3 || third == 4));
+    }
+    puts("PASS  one finger finds a chord on every key");
+}
+
 static float loud(int blocks)
 {
     double sum = 0.0;
@@ -402,6 +594,8 @@ int main(void)
     test_clock();
     test_weather();
     test_alone();
+    test_take();
+    test_finder();
     test_piano();
     test_drum();
     test_ranges();

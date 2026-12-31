@@ -33,20 +33,23 @@ static inline float follow(float current, float target, float ms)
 typedef struct {
     Key key;
     uint8_t gate, bed, root;
-    uint32_t a, b, c, d, vibrato, drift, roll, e;
+    uint32_t a, b, c, d, vibrato, drift, roll, e, ring;
     float pitch, pan, touch, amp, gain, onset, bloom, hit, body, bass;
     float hp, band, low, previous, fade;
     const int16_t *string, *choir;
+    int16_t mouth, shaped;         /* the singer: how far open, and what her waveform was made for */
+    uint8_t sung;
 } Voice;
 
-/* Every string and choir note has its own waveform in flash. Reading those directly misses the
+/* Every two notes of the strings and the choir have a waveform in flash. Reading those directly misses the
  * cache all the time, so a voice moves to a copy in RAM, one table a block. */
-enum { TABLE = 1025, TABLES = LIVE_COUNT + 2 * BED_VOICES };
+enum { TABLE = 1025, SOLOS = 4, SUNG = LIVE_COUNT + 2 * BED_VOICES, TABLES = SUNG + 4 };
+/* Sounds with one voice glide from key to key: one for the hands, and one for each such sound in the take. */
 
 typedef struct {
-    Voice live[LIVE_COUNT], horn, bed[BED_VOICES];
+    Voice live[LIVE_COUNT], solo[SOLOS], bed[BED_VOICES];
     float knob[KNOBS], mix, bend;
-    float boom, fall, thud, rumble;
+    float boom, fall, thud, rumble, deep;
     uint32_t boom_phase, wow, flutter;
     float wobble;                  /* the piano's tape, in semitones */
     Pulse pulse;
@@ -91,7 +94,7 @@ static void synth_init(Synth *s)
     s->wobble = 0.0f;
     for (int i = 0; i < LIVE_COUNT; i++) s->live[i] = (Voice){.gate = 0};
     for (int i = 0; i < BED_VOICES; i++) s->bed[i] = (Voice){.gate = 0};
-    s->horn = (Voice){.gate = 0};
+    for (int i = 0; i < SOLOS; i++) s->solo[i] = (Voice){.gate = 0};
     s->seed = 115093;
     s->busy = 0;
     s->mix = .5f;
@@ -106,13 +109,14 @@ static void start_voice(Synth *s, Voice *v, const Key *k, int bed)
     uint32_t salt = s->seed = s->seed * 1664525u + 1013904223u;
     float pan = (float)((int)((salt >> 24) & 15u) - 7) * (bed ? .047f : .024f);
     *v = (Voice){.key = *k, .gate = 1, .bed = (uint8_t)bed, .pitch = (float)k->note,
-                 .pan = k->patch == HORN ? 0.0f : pan,
+                 .pan = one_voice(k->patch) ? 0.0f : pan,
                  .a = salt, .b = salt * 41u, .c = salt * 89u, .d = salt * 7u,
                  .vibrato = salt * 9u, .drift = salt * 13u,
                  .onset = 1.0f, .hit = 1.0f, .body = 1.0f, .fade = v->previous,
-                 .string = bow[clampi(k->note, 24, 107) - 24],
-                 .choir = vowel[clampi(k->note, 24, 107) - 24]};
-    if (k->patch >= DUST) v->bass = 1.0f;          /* the thud of the hammer, or the mallet */
+                 .string = bow[(clampi(k->note, 24, 107) - 24) / 2],
+                 .choir = vowel[(clampi(k->note, 24, 107) - 24) / 2]};
+    if (k->patch == DUST || k->patch == DRUM) v->bass = 1.0f;     /* the thud of the hammer or the mallet */
+    if (k->patch == REED) v->body = 0.0f;
 }
 
 static int to_ram(const int16_t **from, int16_t *to)
@@ -129,7 +133,7 @@ static void move_table(Synth *s)
         Voice *v = &s->live[i];
         if (!v->key.active) continue;
         if (v->key.patch == SILK && to_ram(&v->string, s->table[i])) return;
-        if (v->key.patch == CHOIR && to_ram(&v->choir, s->table[i])) return;
+        if ((v->key.patch == CHOIR || v->key.patch == WORLD) && to_ram(&v->choir, s->table[i])) return;
     }
     for (int i = 0; i < BED_VOICES; i++) {
         Voice *v = &s->bed[i];
@@ -139,12 +143,31 @@ static void move_table(Synth *s)
     }
 }
 
+/* The singer's waveform is made for the note and for how far her mouth is open, once a block while
+ * either changes. She has two tables, and goes from one to the other within that block. */
+static void shape_mouth(Synth *s)
+{
+    for (int i = 0; i < 2; i++) {
+        Voice *v = &s->solo[i ? 3 : 0];
+        int note = v->key.note, turned = v->mouth - v->shaped;
+        if (!v->key.active || v->key.patch != VOICE || (note == v->sung && turned > -7 && turned < 7)) continue;
+        int16_t *one = s->table[SUNG + 2 * i], *two = s->table[SUNG + 2 * i + 1], *to = v->choir == one ? two : one;
+        const int16_t *oo = hum[(clampi(note, 24, 107) - 24) / 2], *ah = vowel[(clampi(note, 24, 107) - 24) / 2];
+        for (int j = 0; j < TABLE; j++) to[j] = (int16_t)(oo[j] + ((ah[j] - oo[j]) * v->mouth >> 8));
+        v->string = v->choir;
+        v->choir = to;
+        v->bass = 0.0f;                                /* all of the old one, none of the new one */
+        v->shaped = v->mouth;
+        v->sung = (uint8_t)note;
+    }
+}
+
 static void follow_key(Synth *s, Voice *v, const Key *k)
 {
     if (!k || !k->active) {
         v->gate = 0;
         v->key.touch = 0;
-    } else if (v->gate && (k->serial == v->key.serial || k->patch == HORN)) {
+    } else if (v->gate && (k->serial == v->key.serial || (one_voice(k->patch) && k->patch == v->key.patch))) {
         /* A second finger on the horn changes pitch without a new attack. */
         v->key = *k;
     } else {
@@ -155,18 +178,19 @@ static void follow_key(Synth *s, Voice *v, const Key *k)
 static void sync_voices(Synth *s, const Player *p)
 {
     chord_now(&s->now, &s->pulse, p);
-    const Key *solo = 0;
+    const Key *solo[SOLOS] = {0};
     for (int i = 0; i < LIVE_COUNT; i++) {
         const Key *k = &p->key[i];
-        if (k->active && k->patch == HORN) {
-            if (!solo || k->down > solo->down ||
-                (k->down == solo->down && p->serial - k->serial < p->serial - solo->serial))
-                solo = k;
+        if (k->active && one_voice(k->patch)) {
+            const Key **best = &solo[!by_take(k) ? 0 : k->patch == HORN ? 1 : k->patch == REED ? 2 : 3];
+            if (!*best || k->down > (*best)->down ||
+                (k->down == (*best)->down && p->serial - k->serial < p->serial - (*best)->serial))
+                *best = k;
             k = 0;
         }
         follow_key(s, &s->live[i], k);
     }
-    follow_key(s, &s->horn, solo);
+    for (int i = 0; i < SOLOS; i++) follow_key(s, &s->solo[i], solo[i]);
 
     /* Common tones keep their phase. Old notes can fade under a complete
      * replacement chord without taking a single key from the player. */
@@ -181,7 +205,7 @@ static void sync_voices(Synth *s, const Player *p)
             if (!pick || v->amp < pick->amp) pick = v;
         }
         if (!pick->key.active || pick->key.note != note) {
-            Key k = {.patch = SILK, .velocity = 91, .note = note, .active = 1};
+            Key k = {.patch = SILK, .velocity = 91, .note = note, .active = 1, .loud = 100};
             start_voice(s, pick, &k, 1);
         }
         pick->gate = 1;
@@ -202,8 +226,9 @@ static float frequency(float pitch)
 static void render_voice(Voice *v, const Synth *s, const Player *p, float *l, float *r)
 {
     if (!v->key.active) return;
-    static const float attack[]  = {96.0f, 41.0f, 2.8f, 215.0f, 282.0f, 230.0f, 1.3f, 1.0f};
-    static const float release[] = {215.0f, 139.0f, 322.0f, 363.0f, 438.0f, 386.0f, 190.0f, 880.0f};
+    static const float attack[]  = {96.0f, 41.0f, 2.8f, 215.0f, 282.0f, 230.0f, 1.3f, 1.0f, 30.0f, 105.0f, 170.0f, 1.0f};
+    static const float release[] = {215.0f, 139.0f, 322.0f, 363.0f, 438.0f, 386.0f, 190.0f, 880.0f, 120.0f, 260.0f, 420.0f, 1500.0f};
+    static const float times[11] = {.12f, .2f, .32f, .5f, .72f, 1.0f, 1.5f, 2.3f, 3.5f, 5.2f, 8.0f};     /* what ENV does to them */
     const int patch = v->key.patch, bed = v->bed;
     float vel = (float)v->key.velocity * (1.0f / 127.0f);
     float swell = bed ? .57f : s->knob[SWELL];
@@ -212,26 +237,35 @@ static void render_voice(Voice *v, const Synth *s, const Player *p, float *l, fl
     v->touch = follow(v->touch, bed ? 0.0f : touch, 38.0f);
     float force = v->touch;
     float rise = bed ? 392.0f : attack[patch] * (1.60f - 1.2f * vel);
-    v->amp = follow(v->amp, (float)v->gate, v->gate ? rise : s->busy ? 24.0f : bed ? 407.0f : release[patch]);
+    float leave = bed ? 407.0f : release[patch];
+    if (!bed) {                                        /* a slow attack also softens what is struck */
+        int slow = p->env[ATTACK] - 50;
+        rise = rise * times[p->env[ATTACK] / 10] + (slow > 0 ? (float)slow * 5.0f : 0.0f);
+        leave *= times[p->env[RELEASE] / 10];
+    }
+    v->amp = follow(v->amp, (float)v->gate, v->gate ? rise : s->busy ? 24.0f : leave);
     if (!v->gate && v->amp < .0012f) { *v = (Voice){.gate = 0}; return; }
     v->onset = follow(v->onset, 0.0f, patch == NIGHT ? 139.0f : 47.0f);
     v->bloom = follow(v->bloom, 1.0f, rise * 2.4f);
-    v->hit = follow(v->hit, 0.0f, patch == GLASS ? 186.0f : patch == DUST ? 330.0f : patch == DRUM ? 115.0f : 566.0f);
+    v->hit = follow(v->hit, 0.0f, patch == GLASS ? 186.0f : patch == DUST ? 330.0f : patch == DRUM ? 115.0f : patch == BELL ? 430.0f : 566.0f);
     if (patch == GLASS) v->body = follow(v->body, 0.0f, 1780.0f);
-    if (patch == HORN) v->pitch = follow(v->pitch, (float)v->key.note, 37.0f);
+    if (one_voice(patch)) v->pitch = follow(v->pitch, (float)v->key.note, patch == VOICE ? 58.0f : patch == REED ? 26.0f : 37.0f);
     float vib = wave(sinus, v->vibrato), drift = wave(sinus, v->drift);
-    v->vibrato += (uint32_t)((4.81f + .62f * v->pan + .16f * drift) * (STEP * HZ_PHASE));
+    float age = (float)p->lfo[DRIFT] * (1.0f / 30.0f), speed = .55f + .009f * (float)p->lfo[SPEED];
+    v->vibrato += (uint32_t)((4.81f + .62f * v->pan + .16f * drift + (patch == VOICE ? .7f : 0.0f)) * speed * (STEP * HZ_PHASE));
     v->drift += (uint32_t)((.19f + .095f * v->pan) * (STEP * HZ_PHASE));
-    float depth = bed ? .018f : .016f + .15f * force + .0018f * (float)p->wheel;
-    float scoop = patch == NIGHT ? .69f : patch == HORN ? .42f : patch == SUN ? .23f : patch >= DUST ? 0.0f : .035f;
+    static const float scoops[] = {.23f, .42f, .035f, .035f, .035f, .69f, 0.0f, 0.0f, .80f, .30f, .20f, 0.0f};
+    static const float sings[] = {.016f, .016f, .016f, .016f, .016f, .016f, .016f, .016f, .055f, .085f, .016f, .004f};
+    float depth = bed ? .018f : sings[patch] + (patch == VOICE ? .24f : .15f) * force + .0018f * (float)p->wheel + .0034f * (float)p->lfo[DEPTH];
+    float scoop = scoops[patch];
     float pitch = v->pitch + (bed ? 0.0f : s->bend) + depth * v->bloom * vib
-                  + .017f * drift - v->onset * scoop;
+                  + .017f * age * drift - v->onset * scoop;
     if (patch == DUST)                                 /* the tape, and nobody has tuned it for years */
         pitch += s->wobble * (1.0f + 2.2f * force) + (float)((v->key.note * 37) % 17 - 8) * .0085f;
     float hz = frequency(pitch);
     float step = hz * HZ_PHASE;
-    float spread = (patch == HORN ? .00105f : patch == SUN ? .00187f : .00314f)
-                   + .00074f * drift;
+    float spread = (patch == HORN ? .00105f : patch == REED ? .0006f : patch == SUN ? .00187f : patch == WORLD ? .0021f : .00314f)
+                   * (.86f + .14f * age) + .00074f * age * drift;
     uint32_t da = (uint32_t)(step * (1.0f - spread));
     uint32_t db = (uint32_t)(step * (1.0f + spread));
     uint32_t dc = (uint32_t)step;
@@ -239,10 +273,14 @@ static void render_voice(Voice *v, const Synth *s, const Player *p, float *l, fl
     float level = (.35f + .65f * vel) * (.16f + .74f * swell + .31f * force);
     if (bed) level = .37f * s->knob[BED];
     else if (patch == HORN) level *= 1.22f;
+    else if (patch == REED) level *= 1.30f;
+    else if (patch == VOICE) level *= 1.12f;
+    else if (patch == BELL) level = (.14f + .86f * vel) * (.62f + .50f * swell);
     else if (patch == GLASS) level *= .94f * v->body;
     else if (patch == NIGHT) level *= 1.07f;
     else if (patch == DRUM) level = .84f * (.10f + .90f * vel) * (.80f + .55f * swell);
     else if (patch == DUST) level = (.12f + .88f * vel) * (.92f + .74f * swell) * (.56f * v->body + .44f * v->hit) * (1.36f - .006f * (float)v->key.note);
+    level *= (float)v->key.loud * .01f;
     float amp = v->gain;
     v->gain = level * v->amp;
     float d_amp = (v->gain - amp) * (1.0f / STEP);
@@ -279,6 +317,44 @@ static void render_voice(Voice *v, const Synth *s, const Player *p, float *l, fl
             }
         }
         v->a = a; v->b = b; v->c = c; v->d = d; v->low = low;
+    } else if (patch == VOICE) {
+        /* One singer, recorded twice. Pressure opens the mouth and brings more air. */
+        v->bass = v->bass < .9f ? v->bass + (float)STEP / 256.0f : 1.0f;
+        v->mouth = (int16_t)clampi((int)(256.0f * (.10f + .30f * tone + .95f * force)), 0, 256);
+        float color = .13f + .30f * tone + .28f * force, fresh = v->bass * (1.0f / 32768.0f), old = (1.0f - v->bass) * (1.0f / 32768.0f);
+        float air = (.010f + .030f * force) * (.4f + tone) / 32768.0f;
+        const int16_t *now = v->choir, *before = old > 0.0005f / 32768.0f ? v->string : v->choir;
+        uint32_t a = v->a, b = v->b, d = v->d;
+        float low = v->low, breath = v->hp;
+        da = (uint32_t)(step * .9991f);
+        db = (uint32_t)(step * (1.0011f + .0007f * drift));
+        for (int j = 0; j < STEP; j++) {
+            a += da; b += db;
+            d = d * 1664525u + 1013904223u;
+            float x = fresh * (float)(read_wave(now, a) + (read_wave(now, b) >> 1));
+            if (before != now) x += old * (float)(read_wave(before, a) + (read_wave(before, b) >> 1));
+            low += color * (x - low);
+            float n = (float)((int32_t)d >> 16) * air;
+            breath += .22f * (n - breath);
+            raw[j] = low * 1.3f + n - breath;
+        }
+        v->a = a; v->b = b; v->d = d; v->low = low; v->hp = breath;
+    } else if (patch == BELL) {
+        /* A great bell: the hum an octave below, the note, its minor third, and what is left of the
+         * blow. Lean on it and it passes through a ring modulator, as on the CS-80. */
+        v->body = follow(v->body, 0.0f, 1500.0f + 900000.0f / (hz + 120.0f));
+        float ring = v->body, blow = (.35f + .9f * tone) * v->hit, beat = 1.0f + .22f * vib;
+        float g0 = .34f * ring, g1 = .40f * ring, g2 = .26f * ring * beat, g3 = hz < 8000.0f ? .34f * ring * ring * (.4f + tone) + .3f * blow : 0.0f;
+        float g4 = hz < 5500.0f ? .30f * blow : 0.0f, g5 = hz < 4000.0f ? .24f * blow * v->hit : 0.0f, metal = .85f * force;
+        uint32_t a = v->a, b = v->b, c = v->c, d = v->d, e = v->e, f = v->roll, m = v->ring;
+        da = (uint32_t)(step * .5f); db = (uint32_t)step; dc = (uint32_t)(step * 1.1892f);
+        uint32_t dd = (uint32_t)(step * 2.003f), de = (uint32_t)(step * 3.011f), df = (uint32_t)(step * 4.166f), dm = (uint32_t)(step * 1.4142f);
+        for (int j = 0; j < STEP; j++) {
+            a += da; b += db; c += dc; d += dd; e += de; f += df; m += dm;
+            float x = g0 * wave(sinus, a) + g1 * wave(sinus, b) + g2 * wave(sinus, c) + g3 * wave(sinus, d) + g4 * wave(sinus, e) + g5 * wave(sinus, f);
+            raw[j] = x * (1.0f - metal + 1.6f * metal * wave(sinus, m));
+        }
+        v->a = a; v->b = b; v->c = c; v->d = d; v->e = e; v->roll = f; v->ring = m;
     } else if (patch == GLASS) {
         /* Struck glass: a pair of detuned tines under two short, inharmonic
          * modes. Suppress modes before they reach the folding frequency. */
@@ -354,25 +430,47 @@ static void render_voice(Voice *v, const Synth *s, const Player *p, float *l, fl
         const int16_t *table = saw[v->key.note / 4];
         float opening = .16f + .47f * swell + .74f * force
                         + v->bloom * (.23f + vel * (.28f + .69f * v->hit));
-        float sweep = (patch == NIGHT ? 1050.0f : patch == HORN ? 2150.0f : 2250.0f)
+        float sweep = (patch == NIGHT ? 1050.0f : patch == HORN ? 2150.0f : patch == REED ? 1500.0f : patch == WORLD ? 1650.0f : 2250.0f)
                       * (.14f + 2.75f * tone * tone);
         float cutoff = 130.0f + .92f * hz + opening * opening * sweep;
         if (cutoff > 10500.0f) cutoff = 10500.0f;
         float g = cutoff * (3.14159265f / 44100.0f);
         g *= 1.0f + g * g * (.33333f + .16f * g * g);
-        float damping = patch == HORN ? .78f : patch == NIGHT ? .94f : .87f;
+        float damping = patch == HORN ? .78f : patch == NIGHT ? .94f : patch == REED ? .70f : .87f;
         float a1 = 1.0f / (1.0f + g * (g + damping)), a2 = g * a1, a3 = g * a2;
         float high = .0054f + hz * .000026f;
         uint32_t pulse = (uint32_t)((.39f + .07f * drift + .037f * v->bloom) * 4294967296.0f);
-        int32_t reed = patch == HORN ? 102 : 56;
+        int32_t reed = patch == HORN ? 102 : patch == REED ? 150 : 56;
+        if (patch == REED) pulse = 0x7a000000u + (uint32_t)(drift * 60000000.0f);        /* nearly a square: a hollow pipe */
+        if (patch == WORLD) db *= 2u;                  /* the second rank is an octave higher */
         /* Unequal ranks: equal ones cancel the fundamental as they drift. */
-        int32_t first = patch == HORN ? 220 : 189, second = patch == HORN ? 77 : 108;   /* Q8 */
+        int32_t first = patch == HORN ? 220 : patch == REED ? 176 : 189, second = patch == HORN ? 77 : patch == REED ? 20 : patch == WORLD ? 78 : 108;   /* Q8 */
         int32_t sine = patch == NIGHT ? 54 : 36, sub = patch == NIGHT ? 49 : 0;
         const float unit = 1.0f / (256.0f * 32768.0f);
         uint32_t a = v->a, b = v->b, d = v->d;
         float hp = v->hp, band = v->band, low = v->low;
         uint32_t dd = dc >> 1;
-        for (int j = 0; j < STEP; j++) {
+        if (patch == WORLD) {                          /* lean on the brass and a choir stands up behind it */
+            const int16_t *choir = v->choir;           /* it comes in once its waveform is in RAM */
+            int here = choir >= s->table[0] && choir < s->table[TABLES - 1] + TABLE;
+            v->bass = follow(v->bass, here ? 1.0f : 0.0f, 24.0f);
+            if (!here) choir = table;
+            int32_t sing = (int32_t)(256.0f * v->bass * (.14f + .30f * tone * force + .62f * force));
+            uint32_t c = v->c;
+            dc = (uint32_t)(step * (1.0f + .0022f * vib));
+            for (int j = 0; j < STEP; j++) {
+                a += da; b += db; c += dc;
+                float x = unit * (float)(first * read_wave(table, a) + second * read_wave(table, b));
+                hp += high * (x - hp);
+                float error = x - hp - low;
+                float bp = a1 * band + a2 * error;
+                float lp = low + a2 * band + a3 * error;
+                band = 2.0f * bp - band;
+                low = 2.0f * lp - low;
+                raw[j] = lp + unit * (float)(sine * read_wave(sinus, a) + sing * read_wave(choir, c));
+            }
+            v->c = c;
+        } else for (int j = 0; j < STEP; j++) {
             a += da; b += db; d += dd;
             float x = unit * (float)(first * read_wave(table, a) + second * read_wave(table, b)
                                      - reed * read_wave(table, a + pulse));
@@ -387,6 +485,23 @@ static void render_voice(Voice *v, const Synth *s, const Player *p, float *l, fl
             raw[j] = lp + unit * (float)clean;
         }
         v->a = a; v->b = b; v->d = d; v->hp = hp; v->band = band; v->low = low;
+        if (patch == REED) {                           /* the pipe: one resonance that stays where it is, and breath */
+            float air = (.020f + .050f * force + .08f * v->onset) / 32768.0f;
+            const float w = 1120.0f * 3.14159265f / 44100.0f, h1 = 1.0f / (1.0f + w * (w + .34f)), h2 = w * h1, h3 = w * h2;
+            uint32_t e = v->e | 1u;
+            float body = v->body, bass = v->bass;
+            for (int j = 0; j < STEP; j++) {
+                e = e * 1664525u + 1013904223u;
+                float x = raw[j] + (float)((int32_t)e >> 16) * air, error2 = x - bass;
+                float bp = h1 * body + h2 * error2, lp = bass + h2 * body + h3 * error2;
+                body = 2.0f * bp - body;
+                bass = 2.0f * lp - bass;
+                raw[j] = .62f * raw[j] + .46f * bp;
+            }
+            v->e = e;
+            v->body = body;
+            v->bass = bass;
+        }
     }
     float to_l = 1.0f - v->pan, to_r = 1.0f + v->pan, fade = v->fade, value = 0.0f;
     for (int j = 0; j < STEP; j++) {
@@ -407,12 +522,13 @@ static void render_boom(Synth *s, const Player *p, float *l, float *r)
         s->boom_seen = p->boom;
         s->boom = s->thud = s->fall = 1.0f;
         s->boom_phase = 0;
+        s->deep = .70f + .60f * (float)p->strike * (1.0f / 26.0f);
     }
     if (s->boom < .0008f) return;
     s->boom = follow(s->boom, 0.0f, 760.0f);
     s->fall = follow(s->fall, 0.0f, 95.0f);
     s->thud = follow(s->thud, 0.0f, 210.0f);
-    uint32_t step = (uint32_t)((37.0f + 62.0f * s->fall * s->fall) * HZ_PHASE);
+    uint32_t step = (uint32_t)((37.0f + 62.0f * s->fall * s->fall) * s->deep * HZ_PHASE);
     float tone = .92f * s->boom * (1.0f - .55f * s->fall * s->fall), dust = 1.5f * s->thud / 32768.0f;
     for (int j = 0; j < STEP; j++) {
         s->seed = s->seed * 1664525u + 1013904223u;
@@ -441,6 +557,7 @@ static void render(Synth *s, Space *space, const Player *p, int32_t *out, uint32
 {
     sync_voices(s, p);
     move_table(s);
+    shape_mouth(s);
     for (uint32_t t = 0; t < frames; t += STEP) {
         float left[STEP] = {0}, right[STEP] = {0};
         for (int k = 0; k < KNOBS; k++)
@@ -452,17 +569,23 @@ static void render(Synth *s, Space *space, const Player *p, int32_t *out, uint32
         s->flutter += (uint32_t)(6.7f * (STEP * HZ_PHASE));
         s->wobble = .046f * wave(sinus, s->wow) + .021f * wave(sinus, s->wow * 3u + 900000000u) + .010f * wave(sinus, s->flutter);
         for (int i = 0; i < LIVE_COUNT; i++) render_voice(&s->live[i], s, p, left, right);
-        render_voice(&s->horn, s, p, left, right);
+        for (int i = 0; i < SOLOS; i++) render_voice(&s->solo[i], s, p, left, right);
         for (int i = 0; i < BED_VOICES; i++) render_voice(&s->bed[i], s, p, left, right);
         int begins = tick(&s->pulse, p, s->seed >> 9);
         if (begins && p->turning) chord_now(&s->now, &s->pulse, p);
         render_pulse(&s->pulse, p, &s->now, begins, left, right);
         render_boom(s, p, left, right);
         modulate(space);
+        static const uint8_t SIXTEENTHS[TIMES] = {1, 2, 3, 4, 6, 8};
+        float hall = s->knob[HALL], again = (float)p->fx[REPEATS] * .01f;
+        float feedback = .273f + .050f * hall + .014f * hall * hall * hall * hall;
+        Tape tape = {p->echo ? 1.0f : 0.0f, (float)p->fx[ECHO] * .02f, s->pulse.length * (float)SIXTEENTHS[p->fx[TIME] % TIMES],
+                     again < .4f ? .06f + .9f * again : .42f + .71f * (again - .4f)};
+        while (tape.length > (float)(TAPE - 8)) tape.length *= .5f;
         float out_l[STEP] = {0}, out_r[STEP] = {0};
         render_weather(&s->weather, p, out_l, out_r);
         for (int j = 0; j < STEP; j++) {
-            space_tick(space, left + j, right + j, s->knob[HALL], p->echo);
+            space_tick(space, left + j, right + j, hall, feedback, &tape);
             *out++ = sample_out(.56f * left[j] + out_l[j]);
             *out++ = sample_out(.56f * right[j] + out_r[j]);
         }

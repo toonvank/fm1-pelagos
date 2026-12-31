@@ -28,6 +28,10 @@ def spectrum(kind, m):
             a = (.18 + 1.7 * peak(680, 104) + 1.08 * peak(1110, 130)
                  + .45 * peak(2460, 180) + .16 * peak(3360, 235)) / k ** .86
             yield k, a + .15 * (k == 1), round(160 * sin(k * 1.16))
+        elif kind == "hum":
+            # The same singer with her lips closed to an "oo". Equal phases: the two can be mixed.
+            a = (.07 + 1.5 * peak(370, 120) + .55 * peak(830, 130) + .05 * peak(2500, 220)) / k ** 1.05
+            yield k, a + .35 * (k == 1), round(160 * sin(k * 1.16))
         else:
             yield k, 1 / k, 0
 
@@ -52,8 +56,8 @@ def main(path):
               ",".join(f"{p:.8f}f" for p in PITCH), "};", file=out)
         print("static const int16_t sinus[] =",
               row([round(32767 * x) for x in SINE]), ";", file=out)
-        for kind, pitches in (("saw", range(3, 128, 4)), ("bow", range(24, 108)),
-                              ("vowel", range(24, 108))):
+        for kind, pitches in (("saw", range(3, 128, 4)), ("bow", range(25, 108, 2)),
+                              ("vowel", range(25, 108, 2)), ("hum", range(25, 108, 2))):
             print(f"static const int16_t {kind}[][1025] = {{", file=out)
             for m in pitches:
                 print(row(cycle(kind, m)) + ",", file=out)

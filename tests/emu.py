@@ -4,8 +4,9 @@
     python3 tests/emu.py FM1_LIVE [out/pelagos.fwsc]
 
 Saving on both flash chips, the eight setups, another instrument's record, a power cut at every
-step of a save, MIDI clock out and in."""
-import os, re, shutil, struct, subprocess, sys, zlib
+step of a save, the take, keys that belong to a held button, HOME that only explains, and MIDI
+clock out and in."""
+import array, os, re, shutil, struct, subprocess, sys, zlib
 from pathlib import Path
 
 LIVE = os.path.abspath(sys.argv[1])
@@ -23,7 +24,7 @@ def check(ok, what):
     print("PASS " if ok else "FAIL ", what, flush=True)
 
 
-def run(ms, keys="", flash=None, cut=None, chip=None, usb=None):
+def run(ms, keys="", flash=None, cut=None, chip=None, usb=None, listen=False):
     env = dict(os.environ, FM1_BENCH_KEYS=keys)
     if cut:
         env["FM1_FLASH_CUT"] = str(cut)
@@ -32,11 +33,13 @@ def run(ms, keys="", flash=None, cut=None, chip=None, usb=None):
         args += ["--flash", flash]
     if chip:
         args += ["--flash-chip", chip]
+    if listen:
+        args += ["--record", "-"]                 # pictures to stdout, sound to work/audio.raw
     if usb is not None:
         args.append("--usb")
         env["FM1_USB_SEND"] = usb
-    p = subprocess.run(args, cwd=DIR, env=env, capture_output=True, text=True)
-    return p.stdout + p.stderr
+    p = subprocess.run(args, cwd=DIR, env=env, stdout=subprocess.DEVNULL if listen else subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return (p.stdout or "") + p.stderr
 
 
 def sector(name):
@@ -64,6 +67,25 @@ def mine(records, which):
     f = SAVED.unpack(v)
     return dict(patch=f[1], section=f[2], flags=f[3], octave=f[4], key=f[5], bars=f[6], order=f[7], pages=f[8],
                 knob=f[9:13], pulse=f[13:17], air=f[17:19], alone=f[19], chord=f[20:24], book=[f[24 + 4 * i:28 + 4 * i] for i in range(8)])
+
+
+def extra(records, which):
+    """Echo, envelope and vibrato: eight times four bits."""
+    name = b"PELAGOS" if not which else b"PELAGOS 1-4" if which < 5 else b"PELAGOS 5-8"
+    at = 224 + 4 * ((which - 1) % 4 if which else 0)
+    return (records or {}).get(zlib.crc32(name), b"")[at:at + 4]
+
+
+def take(records):
+    parts = [(records or {}).get(zlib.crc32(b"PELAGOS TAKE %d" % i), b"") for i in (1, 2, 3)]
+    return b"".join(parts)[:712]
+
+
+def loudness(begin, end):
+    """The loudest sample of the last run between two moments, in ms."""
+    a = array.array("h", (DIR / "work/audio.raw").read_bytes())
+    part = a[begin * 441 // 10 * 2:end * 441 // 10 * 2]
+    return max(map(abs, part)) if part else -1
 
 
 def tap(ms, button, hold=60):
@@ -136,6 +158,57 @@ def saving():
     check(clean and boots and cut < 39, f"power cut at each of {cut} steps of a save: it starts again, and no other flash is touched")
 
 
+def takes():
+    tune = "3300:D4@90,3400:D4~100,3700:D4^,3800:A4@80,4300:A4^,4400:C5@70,4700:C5^"
+    session = ",".join(["1500:e6:3", tap(3000, "REC"), tune, tap(5000, "REC"), "6000:FX,6200:e3:2,6300:e4:3,6400:FX^", "6600:ENV,6800:e2:3,6900:ENV^",
+                        "7100:LFO,7300:e2:4,7400:LFO^", tap(7800, "SAVE"), "8300:SAVE,8500:D4,8650:D4^,8800:SAVE^"])
+    (DIR / "take.bin").unlink(missing_ok=True)
+    run(9400, session, "take.bin")
+    first = sector("take.bin")
+    kept = take(first)
+    check(len(kept) == 712 and kept[0] == 1 and kept[3] == 3 and kept[4] == 1, f"SAVE keeps the take: {kept[3] if kept else 0} notes")
+    # 3/16 -> 3/8, repeats 40 -> 70, attack 50 -> 80, vibrato 0 -> 40; stored as the difference from how they come
+    check(extra(first, 0) == extra(first, 6) == bytes([(4 ^ 2) << 4, (7 ^ 4) | (8 ^ 5) << 4, 4 << 4, 0]), "and the settings of echo, envelope and vibrato")
+    run(6000, tap(5000, "SAVE"), "take.bin", listen=True)
+    check(loudness(1500, 4800) > 600 and take(sector("take.bin")) == kept, "after a power cycle the take plays by itself; saved again it is the same")
+    run(9000, "1500:EDIT,4000:EDIT^," + tap(8000, "SAVE"), "take.bin", listen=True)
+    gone = take(sector("take.bin"))
+    check(loudness(7000, 7900) < 60 and gone[:1] == b"\0", "EDIT held for two seconds erases it, also from the flash")
+
+
+def roles():
+    book = ",".join([chord(1500, ["D4", "F4", "A4"]), tap(1800, "SEQ"), chord(2300, ["A#3", "D4", "F4"]), tap(2600, "SEQ")])
+    (DIR / "roles.bin").unlink(missing_ok=True)
+    run(5400, book + ",3300:SEQ,3800:F3,3950:F3^,4200:SEQ^," + tap(4500, "SAVE"), "roles.bin")
+    got = mine(sector("roles.bin"), 0)
+    check(bool(got) and got["pages"] == 2 and got["chord"] == got["book"][0] and not got["flags"] & 8, "SEQ held: the first lit key plays the first chord of the book, which goes on resting")
+    (DIR / "roles.bin").unlink(missing_ok=True)
+    run(4600, ",".join(["1500:PLAY,2000:E4,2150:E4^,2300:PLAY^", "2600:ARP,3000:D4,3100:D4^,3300:ARP^", tap(3600, "SAVE")]), "roles.bin")
+    got = mine(sector("roles.bin"), 0)
+    check(bool(got) and got["chord"] == (52, 59, 64, 67) and got["pulse"][3] == 5, f"PLAY held: one key finds a chord {got and got['chord']}; ARP held: a key chooses the figure")
+    # HOME held: nothing is done, only told
+    (DIR / "ask.bin").unlink(missing_ok=True)
+    run(6400, ",".join(["1500:HOME", tap(1800, "ARP"), tap(2000, "GLO"), "2200:e6:3,2300:e2:9", tap(2500, "SAVE"), "2800:HOME^", tap(3400, "HOME"), tap(5000, "SAVE")]), "ask.bin")
+    got = mine(sector("ask.bin"), 0)
+    check(bool(got) and got["flags"] == 1 and got["patch"] == 0 and got["knob"][0] == 62, "HOME held: buttons and knobs only explain themselves")
+
+    # HOME held, then EDIT or SEQ for three seconds; and SEQ alone for three seconds: nothing is erased
+    (DIR / "keep.bin").unlink(missing_ok=True)
+    run(17200, ",".join([book, tap(3300, "REC"), "3500:D5,3900:D5^", tap(4300, "REC"), "4800:HOME,5100:EDIT,8200:EDIT^,8400:SEQ,11400:SEQ^,11600:HOME^",
+                         tap(12000, "HOME"), "12500:SEQ,15600:SEQ^", tap(16300, "SAVE")]), "keep.bin")
+    kept = sector("keep.bin")
+    check(bool(mine(kept, 0)) and mine(kept, 0)["pages"] == 2 and take(kept)[3] == 1, "HOME with EDIT or SEQ, or SEQ held for three seconds: nothing is erased")
+    # SEQ held and EDIT: a tap takes the last chord out, two seconds empty the book
+    (DIR / "out.bin").unlink(missing_ok=True)
+    run(5400, ",".join([book, "3300:SEQ", tap(3700, "EDIT"), "4000:SEQ^", tap(4500, "SAVE")]), "out.bin")
+    got = mine(sector("out.bin"), 0)
+    check(bool(got) and got["pages"] == 1 and got["book"][0] == (62, 65, 69, 255), "SEQ held, EDIT tapped: the last chord is out of the book")
+    (DIR / "out.bin").unlink(missing_ok=True)
+    run(7600, ",".join([book, "3300:SEQ,3700:EDIT,6200:EDIT^,6400:SEQ^", tap(6700, "SAVE")]), "out.bin")
+    got = mine(sector("out.bin"), 0)
+    check(bool(got) and got["pages"] == 0 and not got["flags"] & 8, "EDIT held as well for two seconds: the book is empty")
+
+
 def usb_in(log):
     return [(int(m[1]), bytes.fromhex(m[2].replace(" ", ""))) for m in re.finditer(r"\[\s*(\d+) ms\] usb in:\s*([0-9A-Fa-f ]+)", log)]
 
@@ -162,5 +235,7 @@ def clock():
 
 
 saving()
+takes()
+roles()
 clock()
 sys.exit(1 if failures else 0)

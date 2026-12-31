@@ -6,76 +6,99 @@
 
 [![PELAGOS playing in the FM-1 emulator: a storm over a temple, a neon street, a sunset and the film](docs/media/pelagos.gif)][emu]
 
-**Slow analogue brass, a worn piano, thunder, and a film that plays when you stop.** PELAGOS turns
+**Slow analogue brass, a solo voice, thunder, and a film that plays when you stop.** PELAGOS turns
 the FM-1 into one instrument for big, slow synthesizer music, inspired by Vangelis. Every sound has
-its own moving picture. The FM-1 makes all of it while you play: there are no recordings and no bitmaps.
+its own moving picture, and the pictures answer what you play. The FM-1 makes all of it while you
+play: there are no recordings and no bitmaps.
 
-**[Watch and listen · 2:56](https://toonvank.github.io/fm1-pelagos/)** ·
+**[Watch and listen · 3:06](https://toonvank.github.io/fm1-pelagos/)** ·
 [Play](#play) · [Install](#install) · [Releases](https://github.com/toonvank/fm1-pelagos/releases) ·
 [Builds](https://github.com/toonvank/fm1-pelagos/actions/workflows/firmware.yml)
 
-[emu]: https://joakimeriksson.github.io/fm1-emu/?package=https%3A%2F%2Ftoonvank.github.io%2Ffm1-pelagos%2Fpelagos.fwsc&name=PELAGOS%20v1.0.1#play
+[emu]: https://joakimeriksson.github.io/fm1-emu/?package=https%3A%2F%2Ftoonvank.github.io%2Ffm1-pelagos%2Fpelagos.fwsc&name=PELAGOS%20v2.0#play
 
+- **Record, and the tune follows the chords.** REC keeps what you play, with the pressure of every
+  note. Play two bars, turn to the next chord, and the tune moves along with it. Four layers, each
+  with its own sound.
 - **It plays on without you.** Keep a chord, play a tune, and put it down. After 20 seconds the film
-  starts, and PELAGOS goes on from the phrases you just played, moved onto the chord that sounds.
-  The keys light up as it plays them.
-- **A chord book.** Put up to eight chords in it. It turns the pages by itself, in order, there and
-  back, or by chance, in any key.
-- **Weather.** Rain on the street, waves under the sunset, wind on the roof. Lightning strikes in the
-  picture first, and the thunder arrives after it.
-- **The film follows the music.** It cuts when the chord changes and on the bar line.
-- **Keys you lean on.** Press harder and the brass opens, the drum rolls, the piano tape bends.
+  starts, and PELAGOS goes on from the phrases you just played. The keys light up as it plays them.
+- **One finger is enough.** Hold PLAY and press a key: it finds the whole chord.
+- **Ask it anything.** Hold HOME and press a button, or turn a knob. The screen tells you what it does.
+- **Pictures you play.** Notes light the aurora, raise mountains and send lifts up a pyramid. TONE is
+  the light in the picture, HALL its mist, and lightning strikes where you press.
+- **Keys you lean on.** Press harder: brass opens, a choir joins it, a bell turns to metal.
 
 ## Play
 
 1. Hold a chord and press **PLAY**. Strings and choir keep it going.
 2. Play over it with the whole keyboard. **Press a key harder** and the sound opens up. The seven
-   highest keys do not feel pressure.
+   highest keys do not feel pressure; they open by themselves while you hold them.
 3. Press **ARP**. A bass pulse starts and follows the chord.
-4. Press **GLO** for the weather, and **REC** for a deep boom with lightning.
-5. Take your hands off and wait 20 seconds.
+4. Press **GLO** for the weather.
+5. Press **REC**, play something, and press **REC** again. It repeats.
+6. Take your hands off and wait 20 seconds.
 
-**HOME** shows this on the instrument. Press it again for the second page.
+Until you save something for the first time, the screen suggests what to try next, and that button
+pulses.
 
-| Control | What it does |
+### One rule: hold a button, and the knobs and the lit keys belong to it
+
+A **tap** does the plain thing. **Hold** the button and the screen shows its knobs, and the keys that
+do something light up. Looking is safe: holding a button stops nothing and erases nothing.
+
+| Button | Tap | Hold, and press a lit key | Hold, and turn KNOB1–4 |
+|---|---|---|---|
+| **PLAY** | Keep the chord under your fingers. With no keys held, drop it | **A whole chord for one finger** | How often it plays by itself. 0 is never |
+| **REC** | Record. Tap again: it repeats. Again: add a layer | Layers on and off | Level · follow the chords |
+| **EDIT** | The take rests, or plays | *Two seconds: erase the newest layer* | |
+| **SEQ** | With a chord held: add it to the book. Without: the book plays, or rests | Go to a chord | Bars for each chord · order · key |
+| **ARP** | The bass pulse, on and off | One of eight figures | Tempo · color · level · figure |
+| **GLO** | The weather, on and off | **Lightning there, and a boom.** Low keys are deeper | Level · how much thunder |
+| **FX** | Tape echo, on and off | | Level · time, in step with the tempo · repeats |
+| **ENV** | Sustain, on and off | | How slowly notes begin · how long they ring |
+| **LFO** | Vibrato while you hold it | | Vibrato that stays · its speed · drift |
+| **SAVE** | Wake up like this | Eight setups, below | |
+| **SEL** | Backing: strings, both, or choir | | |
+| **HOME** | The overview | *Hold it and press anything: it explains* | |
+
+**Only EDIT erases,** and the screen names what will go. Hold it for two seconds: the newest layer is
+gone. While you hold **SEQ** it works on the chord book: a tap takes the last chord out, two seconds
+empty the book.
+
+| Knob | What it does |
 |---|---|
-| **PRESETS** or **SELECT** | Choose the sound |
+| **PRESETS** | The sound. Each has its own picture |
+| **SELECT** | The picture: sixteen of them, with any sound |
 | **KNOB1–4** | Swell, tone, backing level, hall |
-| **PLAY** | Keep the chord under your fingers. With no keys held, drop it |
-| **SEQ** | The chord book, below |
-| **ARP** | The bass pulse, on and off |
-| **GLO** | The weather, on and off |
-| **REC** | One deep boom |
-| **SEL** | Backing: strings, strings and choir, or choir |
 | **ALGORITHM** | Slide the pitch. It springs back by itself |
-| **LFO** | Vibrato while you hold it |
-| **ENV** / **FX** | Sustain / tape echo |
-| **EDIT** | Next picture |
 | **OCT−** / **OCT+** | Move the keys by an octave |
-| **SAVE** | Setups, below |
 
-Four buttons have knobs of their own. **Hold the button and turn:**
+### The take
 
-| Hold | KNOB1 | KNOB2 | KNOB3 | KNOB4 |
-|---|---|---|---|---|
-| **PLAY** | How often it plays by itself. 0 is never | | | |
-| **ARP** | Tempo | Colour | Level | Figure: rolling, heartbeat, climbing, gallop |
-| **SEQ** | Bars for each chord | Order | Key, −6 to +6 | |
-| **GLO** | Level | Storm: how much thunder | | |
+It starts with your first note, not with the button. With the pulse or the book running it keeps whole
+bars and follows the tempo. Without them it is as long as you make it.
+
+A line under the picture shows its notes and where it is. Change the chord, and the take moves to the
+new root and settles on tones that fit. Where the chord is the one you recorded over, it plays exactly
+what you played. To have that everywhere, hold **REC** and turn **KNOB2** off.
+
+It holds 84 notes in up to four layers. **Tap SAVE** and it is still there after a power cycle. While a
+take plays, the film has its music; let it rest with **EDIT**, and PELAGOS plays on by itself.
 
 ### The chord book
 
 Hold a chord and press **SEQ**: it is in the book. Add up to eight. Then press **SEQ** without
-holding any keys, and the book plays. Press it again and the last chord stays. To start over, hold
-**SEQ** for two seconds; the screen warns you before the book is emptied. Start the pulse with
+holding any keys, and the book plays. Press it again and the last chord stays. Start the pulse with
 **ARP** and it follows each new chord.
+
+To play the book by hand, let it rest, hold **SEQ** and press the lit keys.
 
 ### Setups
 
-**Tap SAVE** and PELAGOS wakes up as it is now, with the sound, the chord, the book, the pulse and
-the weather. **Hold SAVE** and the first eight white keys become eight setups:
+**Tap SAVE** and PELAGOS wakes up as it is now: the sound, the chord, the book, the pulse, the weather
+and the take. **Hold SAVE** and the first eight white keys become eight setups:
 
-- press a dim key to save there;
+- press a dim key to save there (everything but the take);
 - press a lit key to load it;
 - hold a lit key for two seconds to replace it. The screen names it first.
 
@@ -83,7 +106,7 @@ Leave the power on until the screen says Saved.
 
 ### Sounds and pictures
 
-![Nine pictures: a skyline with fire, an eye, a neon street, a sunset, a roof with doves, a room behind blinds, a piano with photographs, a temple in a storm, and pyramids](docs/media/pictures.png)
+![Sixteen pictures: a skyline with fire, an eye, a neon street, a sunset, a roof with doves, a room behind blinds, a piano with photographs, a temple in a storm, pyramids, northern lights, a ship, a planet with rings, a wet window, mountains drawn by the notes, a flight between towers, and runners on a beach](docs/media/pictures.png)
 
 | Sound | Picture |
 |---|---|
@@ -95,17 +118,23 @@ Leave the power on until the screen says Saved.
 | NIGHT BRASS | Somebody at the keys behind the blinds. The keys on the screen are yours |
 | DUSTY PIANO | Photographs under a green lamp. A little out of tune, and pressure bends the tape |
 | TIMPANI | A temple under a red planet. Every note feeds a fire. Press harder for a roll |
+| DESERT REED | The pyramids. Every note sends a lift up the edge. One note at a time |
+| ICE VOICE | Northern lights that gather above your notes. Press and her mouth opens; hold the next key early and she glides |
+| NEW WORLD | A ship at sunset. Lean on the brass and a choir joins it. Every note frees a gull |
+| DEEP BELLS | A world with rings. Every note lights a star. Lean on a bell and it turns to metal |
 
-**EDIT** also reaches the pyramids. The film has scenes that you will not see anywhere else.
+**SELECT** reaches four more: a window in the rain, mountains drawn by what you play, a flight between
+towers, and runners on a beach.
 
 ### MIDI
 
 USB and the MIDI jack both work, on every channel: notes, polyphonic and channel pressure, pitch
-bend, program changes 1–8, modulation (CC 1), swell (CC 11), sustain (CC 64), tone (CC 74) and
+bend, program changes 1–12, modulation (CC 1), swell (CC 11), sustain (CC 64), tone (CC 74) and
 hall (CC 91).
 
-**Clock.** Send PELAGOS a MIDI clock and the pulse and the book follow it, with start and stop.
-Without one it is the leader: it sends clock, start and stop over USB while the pulse or the book runs.
+**Clock.** Send PELAGOS a MIDI clock and the pulse, the book, the take and the echo follow it, with
+start and stop. Without one it is the leader: it sends clock, start and stop over USB while the pulse,
+the book or a take in bars runs.
 
 ## Install
 
@@ -159,7 +188,7 @@ git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
 With [fm1-emu](https://github.com/joakimeriksson/fm1-emu) built as well:
 
 ```sh
-python3 tests/emu.py /path/to/fm1-live     # saving, power cuts, both flash chips, MIDI clock
+python3 tests/emu.py /path/to/fm1-live     # saving, power cuts, the take, held buttons, MIDI clock
 sh tests/film.sh /path/to/fm1-live         # the demo video, from the real firmware
 ```
 
@@ -167,6 +196,7 @@ sh tests/film.sh /path/to/fm1-live         # the demo video, from the real firmw
 |---|---|
 | [`pelagos/sound.h`](pelagos/sound.h) | The voices, the backing and the mix |
 | [`pelagos/pulse.h`](pelagos/pulse.h) | The clock, the chord book and the bass |
+| [`pelagos/take.h`](pelagos/take.h) | What REC records, and how it follows the chords |
 | [`pelagos/alone.h`](pelagos/alone.h) | What it remembers of you, and how it plays on |
 | [`pelagos/weather.h`](pelagos/weather.h) | Rain, waves, wind and thunder |
 | [`pelagos/scenes.h`](pelagos/scenes.h) | The pictures and the film |

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Nine moving pictures to play with, five more for the film, all drawn from code: no bitmaps.
+/* Sixteen moving pictures, all drawn from code: no bitmaps. The first twelve belong to the sounds.
  *
  * A picture is 240 x 144 pixels and is drawn in six strips, one per pass of the main loop,
  * so a key never waits for the screen. Everything a frame depends on is fixed in View when
@@ -21,6 +21,8 @@ typedef struct {
     uint8_t root;                     /* the kept chord's lowest note, 0 is C; 12 without one */
     uint16_t dusk, swing;             /* how far the evening is, to 1024; the metronome, 4096 a swing */
     uint16_t flash, bolt;             /* lightning, 0..256, and which bolt it is */
+    uint8_t wet, strike;              /* how hard it rains; the key that called the lightning down */
+    uint8_t tone, hall;               /* the knobs: the light in the picture, and the mist; 0 is as it is drawn */
     uint32_t beat;                    /* half notes of the pulse; the film moves with them */
     const char *title;
 } View;
@@ -29,7 +31,7 @@ typedef uint32_t Col;
 static int32_t top;                                  /* the first row of this strip */
 static uint8_t skyline[3][256], distance[256];
 static struct { uint32_t born; uint8_t place, live; } spark[6];   /* fire, signs, doves */
-static uint32_t spark_next, serial_seen, beat_seen, scene_seen = 99;
+static uint32_t spark_next, serial_seen, beat_seen, scene_seen = 99, cuts;
 
 static const uint8_t DITHER[4][4] = {{0, 4, 1, 5}, {6, 2, 7, 3}, {1, 5, 0, 4}, {7, 3, 6, 2}};
 
@@ -174,6 +176,9 @@ static void rain(uint32_t ms, uint32_t drops, int32_t slant, Col c, uint32_t pow
         }
     }
 }
+
+/* Where a note is in a picture: low on the left, high on the right. */
+static int32_t across(uint32_t place) { return 18 + (int32_t)((place + 7u) % 60u) * 204 / 59; }
 
 static void flyer(int32_t x, int32_t y, int32_t way, uint32_t ms, int32_t big)
 {
@@ -583,7 +588,7 @@ static void scene_temple(const View *v)
             box(x - half, y + j, 2 * half, 1, mix(mix(0x140c1c, 0x7c3838, j * 16 + i * 8), 0xc0ccff, cold * (9 - j) / 14));
         }
     }
-    if (cold > 40) bolt(120 + v->bolt * 71 % 110, v->bolt * 977u, cold);
+    if (cold > 40) bolt(v->strike ? 6 + v->strike * 8 : 120 + v->bolt * 71 % 110, v->bolt * 977u, cold);
     for (int32_t x = 0; x < W; x++) {                  /* hills */
         int32_t y = 98 - turn((uint32_t)x * 22u + 300u) / 42 - turn((uint32_t)x * 61u) / 90;
         box(x, y, 1, H + 24 - y, mix(0x1c0c18, 0x586088, cold / 2));
@@ -642,8 +647,8 @@ static void scene_pyramids(const View *v)
     int32_t loud = (int32_t)v->level;
     sky(0x1c0c10, mix(0x8c3c14, 0xb85418, loud), 0xf8a848, 70);
     int32_t sun = 82 + turn(v->ms / 40u) / 40;
-    glow(158, sun, 78, 0xff9a30, 120 + loud / 3);
-    disc(158, sun, 21 + loud / 40, 0xffe8b0, H);
+    glow(158, sun, 78 + v->touch / 5, 0xff9a30, 120 + loud / 3 + v->touch / 2);
+    disc(158, sun, 21 + loud / 40 + v->touch / 14, 0xffe8b0, H);
     for (int32_t y = top; y < top + STRIP; y++) {      /* smog drifts across the sun */
         int32_t t = turn((uint32_t)(y * 170) + v->ms / 6u) + turn((uint32_t)(y * 67) - v->ms / 9u);
         if (y < 40 || t < 120) continue;
@@ -656,6 +661,13 @@ static void scene_pyramids(const View *v)
     for (int32_t i = 0; i < 3; i++)
         beam(78 + i * 8, 34, -4, turn(v->ms / 4u + (uint32_t)i * 1100u) * 3 / 4, 50, 0xffe8c0, 110 + loud / 3);
     pyramid(86, 34, 134, 14, 208, 0x1a0c0c, 0x7c3c1a, v->ms, 74);
+    for (uint32_t i = 0; i < 6u; i++) {                /* every note sends a lift up the edge */
+        int32_t age = (int32_t)(v->ms - spark[i].born), y = 131 - age / 26, half = 7 + (y - 34) * 208 / 256;
+        if (!spark[i].live || age > 2500) continue;
+        int32_t x = 86 + (spark[i].place & 1u ? half : -half);
+        glow(x, y, 11, 0xffb060, age > 2100 ? (2500 - age) / 2 : 230);
+        box(x - 1, y - 2, 3, 4, 0xfff4e0);
+    }
     box(0, 132, W, 12, 0x0a0606);
     for (int32_t i = 0; i < 12; i++) {                 /* the landing deck runs its lights */
         int32_t on = (int32_t)(v->ms / 110u) % 12 == i;
@@ -683,6 +695,10 @@ static void scene_sunset(const View *v)
         {0x181c40, 0x6078b8, 0x0c1c3c, 0xffe0d0},      /* a cold evening */
         {0x1c3838, 0xd8b088, 0x103034, 0xfff0d0},      /* green air */
         {0x2c1c44, 0xe07858, 0x1c1838, 0xffd8b0},      /* before the storm */
+        {0x4c2418, 0xffa070, 0x2c2030, 0xffe0b8},      /* dust in the air */
+        {0x0e2c48, 0x88e0d0, 0x0a2c40, 0xf0fff8},      /* the far north */
+        {0x182448, 0xff9a78, 0x182040, 0xffe0c8},      /* landfall */
+        {0x161028, 0xa088e0, 0x120e2c, 0xf0e0ff},      /* another world */
     };
     static const Col TINT[6][2] = {{0x3a2c70, 0xffa088}, {0x4c2460, 0xff7890}, {0x34206c, 0xd070c8},
                                   {0x24307c, 0x9c88f0}, {0x204c78, 0xa8c8e8}, {0x442444, 0xff8060}};
@@ -943,7 +959,7 @@ static void scene_flight(const View *v)
     if (v->ms / 110u % 8u < 2u) glow(x + (v->ms / 110u % 8u ? 5 : -5), y - 6, 9, v->ms / 110u % 8u ? 0x4080ff : 0xffffff, 230);
 }
 
-/* ---- only in the film: ice, a planet, a ship, a beach */
+/* ---- 10. ICE VOICE: the northern lights gather above every note. */
 static int32_t aurora_edge(int32_t x, uint32_t ms, int32_t k)
 {
     return 62 - k * 16 + turn((uint32_t)(x * 13 + k * 900) + ms / 4u) / 13 + turn((uint32_t)(x * 41) - ms / 5u) / 34;
@@ -959,6 +975,16 @@ static void scene_aurora(const View *v)
 {
     enum { ICE = 100 };
     int32_t loud = (int32_t)v->level / 4;
+    uint8_t near[W / 4];
+    for (int32_t i = 0; i < W / 4; i++) {              /* a note calls the light to its place */
+        int32_t sum = 0;
+        for (uint32_t k = 0; k < 6u; k++) {
+            int32_t age = (int32_t)(v->ms - spark[k].born), far = i * 4 - across(spark[k].place);
+            if (far < 0) far = -far;
+            if (spark[k].live && age < 2600 && far < 44) sum += (44 - far) * clampi(age < 200 ? age : (2600 - age) / 12, 0, 200) / 56;
+        }
+        near[i] = (uint8_t)clampi(sum, 0, 170);
+    }
     for (int32_t y = top; y < top + STRIP; y++)
         row_fill(y, y < ICE ? mix(0x060818, 0x0c2c3c, y * 256 / ICE) : mix(0x1c4454, 0x081420, (y - ICE) * 6));
     for (uint32_t i = 0; i < 70u; i++) {
@@ -968,7 +994,7 @@ static void scene_aurora(const View *v)
     }
     for (int32_t k = 0; k < 2; k++)
         for (int32_t x = 0; x < W; x++) {
-            int32_t edge = aurora_edge(x, v->ms, k), light = aurora_light(x, v->ms, k) + loud, tall = 34 + light / 7;
+            int32_t edge = aurora_edge(x, v->ms, k), light = clampi(aurora_light(x, v->ms, k) + loud + near[x / 4] + v->touch / 3, 0, 330), tall = 34 + light / 7 + v->touch / 8;
             int32_t from = edge - tall < top ? top : edge - tall, to = edge + 5 < top + STRIP ? edge + 5 : top + STRIP;
             for (int32_t y = from; y < to; y++) {
                 int32_t up = edge - y, t = up < 0 ? light * (5 + up) / 5 : light * (tall - up) / tall;
@@ -988,7 +1014,7 @@ static void scene_aurora(const View *v)
         for (int32_t y = ICE + 3 < top ? top : ICE + 3; y < top + STRIP; y++)
             box(120 + lean * (y - ICE + 6) / 40 + turn((uint32_t)(y * 700 + i * 999)) / 130, y, 1 + (y - ICE) / 22, 1, 0x0c2430);
     }
-    int32_t lead = 226 - (int32_t)(v->since / 40u);    /* the team pulls to the left */
+    int32_t lead = 226 - (int32_t)(v->since / 40u % 420u);     /* the team pulls to the left */
     for (int32_t i = 0; i < 6; i++) {
         int32_t x = lead + i * 14, run = turn(v->ms * 9u + (uint32_t)i * 1500u) / 80, y = 116 - (run > 0 ? 1 : 0);
         box(x, y, 9, 4, 0x06060a); box(x - 3, y - 3, 4, 4, 0x06060a); box(x + 9, y - 2, 2, 3, 0x06060a);
@@ -1000,6 +1026,7 @@ static void scene_aurora(const View *v)
     glow(lead + 106, 110, 13, 0xffb050, 200);
 }
 
+/* ---- 12. DEEP BELLS: a world with rings. Every note lights a star. */
 static uint8_t dome[256];                              /* the depth of a ball: sqrt(1 - i / 256) */
 static void scene_planet(const View *v)
 {
@@ -1014,6 +1041,17 @@ static void scene_planet(const View *v)
         int32_t x = (int32_t)(((h & 1023u) + v->ms / (260u - near * 70u)) % W), y = (int32_t)((h >> 10) % H);
         if (y >= top && y < top + STRIP) add(at(x, y), h >> 24 & 1u ? 0xffe0c0 : 0xc0d8ff, 60u + near * 60u, 0);
     }
+    for (uint32_t i = 0; i < 6u; i++) {
+        int32_t age = (int32_t)(v->ms - spark[i].born), power = age < 90 ? age * 3 : 256 - (age - 90) / 10;
+        if (!spark[i].live || power <= 0) continue;
+        int32_t x = across(spark[i].place), y = 12 + (int32_t)(scatter(spark[i].place + spark[i].born) % 104u), arm = 3 + power / 14;
+        Col c = spark[i].place & 1u ? 0xffd8f0 : 0xc8e0ff;
+        glow(x, y, 6 + power / 14, c, power);
+        box(x - arm, y, 2 * arm + 1, 1, mix(0x181428, c, power));
+        box(x, y - arm, 1, 2 * arm + 1, mix(0x181428, c, power));
+        box(x - 1, y - 1, 3, 3, mix(0x181428, 0xffffff, power));
+    }
+    if (v->touch) glow(cx, cy, R + 40, 0x9070ff, v->touch);
     for (int32_t y = top; y < top + STRIP; y++) {
         const uint8_t *d = DITHER[y & 3];
         for (int32_t x = 0; x < W; x++) {
@@ -1052,12 +1090,13 @@ static void sail(int32_t x, int32_t y, int32_t w, int32_t h, int32_t wind, int32
     box(x - w / 2 - 2 - (y - 100) * lean / 256, y - 1, w + 4, 1, 0x140c0c);
 }
 
+/* ---- 11. NEW WORLD: a ship under full sail. Every note sends a gull from the masts. */
 static void scene_ship(const View *v)
 {
     static const Col WATER[4] = {0x7c4c54, 0x4c3450, 0x28243c, 0x100f20};
     sky(0x141c3c, 0x9c4c54, 0xffc070, 74);
-    glow(60, 88, 90, 0xffa040, 170 + (int32_t)(v->level >> 2));
-    disc(60, 86, 15, 0xfff0c0, 92);
+    glow(60, 88, 90 + v->touch / 4, 0xffa050, 170 + (int32_t)(v->level >> 2) + v->touch / 2);
+    disc(60, 86, 15 + v->touch / 16, 0xfff0d0, 92);
     for (int32_t i = 0; i < 7; i++) {                  /* long clouds, lit from below */
         uint32_t h = scatter((uint32_t)i + 300u);
         int32_t x = (int32_t)(((h & 511u) + v->ms / (90u + (h >> 9 & 63u))) % 400u) - 100, y = 14 + i * 9;
@@ -1092,6 +1131,19 @@ static void scene_ship(const View *v)
             box(i, crest, 1, 1, mix(WATER[layer], 0xffd0a0, 150 - layer * 30));
             box(i, crest + 1, 1, H + 24 - crest, WATER[layer]);
         }
+    }
+    for (uint32_t i = 0; i < 6u; i++) {
+        int32_t age = (int32_t)(v->ms - spark[i].born), way = i & 1u ? 1 : -1, far = age / 30;
+        if (!spark[i].live || age > 3600) continue;
+        int32_t gx = x - 34 + (int32_t)(spark[i].place % 3u) * 31 + way * far + turn((uint32_t)age * 2u) / 40, gy = 44 - far / 2 + turn((uint32_t)age * 3u) / 60;
+        int32_t flap = turn(v->ms * 9u + i * 900u) / 70, fade = clampi(age < 250 ? age : (3600 - age) / 3, 0, 256);
+        Col c = mix(0x9c5c58, 0xfff8f0, fade);
+        for (int32_t k = 1; k < 7; k++) {              /* two wings, one stroke each */
+            int32_t lift = k < 4 ? k * flap / 3 : flap - (k - 3) * (flap - 3) / 4;
+            box(gx + k, gy - lift, 1, 2, c);
+            box(gx - k, gy - lift, 1, 2, c);
+        }
+        box(gx - 1, gy, 3, 2, c);
     }
     for (int32_t j = 0; j < 16; j++) {                 /* the sun on the water */
         int32_t half = 4 + j + turn(v->ms * 3u + (uint32_t)j * 1300u) / 40;
@@ -1168,6 +1220,122 @@ static void scene_runners(const View *v)
     }
 }
 
+/* ---- a window in the rain. The lights of the city are out of focus behind it; lean on a key and
+ * they drift further apart. Every note starts a drop down the glass. */
+static void blur(int32_t cx, int32_t cy, int32_t r, Col c, int32_t power)      /* a light out of focus: a disc, a little brighter at its rim */
+{
+    if (cy + r < top || cy - r >= top + STRIP || cx + r < 0 || cx - r >= W) return;
+    int32_t square = r * r, soft = power * 128 / square;
+    for (int32_t y = cy - r < top ? top : cy - r; y <= cy + r && y < top + STRIP; y++) {
+        int32_t dy = y - cy, half = root(square - dy * dy), x = cx - half < 0 ? 0 : cx - half, end = cx + half < W ? cx + half : W - 1;
+        const uint8_t *d = DITHER[y & 3];
+        for (uint16_t *p = at(x, y); x <= end; x++, p++) {
+            int32_t far = (x - cx) * (x - cx) + dy * dy, edge = square - far;
+            int32_t t = power * 5 / 8 + (far * soft >> 8);
+            add(p, c, (uint32_t)(edge < r ? t * edge / r : t), d[x & 3]);
+        }
+    }
+}
+
+static void drop(int32_t x, int32_t y, int32_t r, Col below, int32_t shine)    /* the world hangs upside down in it */
+{
+    for (int32_t j = -r; j <= r; j++) {
+        int32_t half = root(r * r + r - j * j);
+        if (r > 3 && j < 0) half = half * (r + r / 2 + j) / (r + r / 2);        /* the large ones hang */
+        box(x - half, y + j, 2 * half + 1, 1, mix(0x0a1018, below, 40 + (j + r) * shine / (2 * r + 1)));
+    }
+    box(x - r / 2, y - r / 2, 1 + r / 4, 1 + r / 4, 0xe8f4ff);
+}
+
+static void scene_window(const View *v)
+{
+    static const Col LAMP[6] = {0xff7850, 0xff4890, 0x38c8d8, 0xe8f0ff, 0x8868ff, 0xff9c88};
+    int32_t loud = (int32_t)v->level, wide = v->touch / 9;
+    sky(0x060a16, 0x141a38, 0x2a1c34, 78);
+    glow(120, 96, 118, 0x502858, 120 + loud / 4);
+    for (uint32_t i = 0; i < 38u; i++) {               /* near ones are large and pass quickly */
+        uint32_t h = scatter(i + 90u), close = i / 13u, slow = 210u - close * 70u;
+        int32_t x = (int32_t)((i * 61u + (h & 31u) + v->ms / slow) % 290u) - 25, y = 74 + (int32_t)((h >> 10) % (24u + close * 20u)) - (int32_t)((h >> 22) % 34u);
+        int32_t r = 4 + (int32_t)close * 4 + (int32_t)(h >> 20 & 3u) + wide * (1 + (int32_t)close) / 2;
+        int32_t power = 120 - (int32_t)close * 26 + (int32_t)(h >> 17 & 31u) + turn(v->ms / 3u + h) / 14 + loud / 6;
+        for (uint32_t k = 0; k < 6u; k++) {            /* the lights near a note answer it */
+            int32_t age = (int32_t)(v->ms - spark[k].born), far = x - across(spark[k].place);
+            if (spark[k].live && age < 1200 && far > -30 && far < 30) power += (1200 - age) / 14;
+        }
+        blur(x, y, r, LAMP[(h >> 5) % 6u], clampi(power - wide * 4, 24, 190));
+    }
+    for (uint32_t i = 0; i < 10u; i++) {               /* cars, far below */
+        int32_t x = (int32_t)((scatter(i + 40u) + v->ms / (17u + i)) % 300u) - 30;
+        blur(i & 1u ? x : W - x, 122 + (int32_t)(i % 3u) * 4, 4 + wide / 2, i & 1u ? 0xff3028 : 0xf0f0ff, 150);
+    }
+    for (uint32_t i = 0; i < 64u; i++) {               /* drops that stay for a while */
+        uint32_t h = scatter(i * 3u + 11u + (v->ms + i * 700u) / 9000u * 57u);
+        int32_t r = i < 40u ? 1 : 2 + (int32_t)(h >> 28 & 3u) / 2;
+        drop((int32_t)((i * 53u + (h & 31u)) % W), (int32_t)((h >> 9) % 136u), r, LAMP[(h >> 20) % 6u], 150);
+    }
+    for (uint32_t i = 0; i < 11u; i++) {               /* and drops that run: they stop, gather, and run on */
+        uint32_t born = i < 6u ? spark[i].born : 0, t = i < 6u ? v->ms - born : v->ms + i * 2310u, life = i < 6u ? 3400u : 7000u;
+        if (i < 6u && (!spark[i].live || t >= life)) continue;
+        uint32_t h = scatter(i < 6u ? spark[i].place * 7u + born : i * 131u + t / life);
+        t %= life;
+        int32_t f = (int32_t)(t * 256u / life), y = f * f * 170 / 65536 + turn(t * 3u) / 60 - 8, x0 = i < 6u ? across(spark[i].place) : (int32_t)(h % W);
+        for (int32_t j = 0; j < y; j += 2) {           /* the way it came is wiped clear */
+            int32_t bend = turn((uint32_t)(j * 38) + h) / 60;
+            if (j + 2 > top && j < top + STRIP) for (int32_t k = 0; k < 2; k++)
+                if (j + k >= top && j + k < top + STRIP) for (int32_t q = 0; q < 2; q++)
+                    if (x0 + bend + q >= 0 && x0 + bend + q < W) add(at(x0 + bend + q, j + k), 0x90a8c8, (uint32_t)clampi(130 - (y - j), 30, 130), 0);
+        }
+        drop(x0 + turn((uint32_t)(y * 38) + h) / 60, y, 5, LAMP[(h >> 20) % 6u], 256);
+    }
+}
+
+/* ---- a signal from far away: what you play becomes a range of mountains, line after line. */
+enum { LINES = 26, POINTS = 61, LINE_MS = 150 };
+static void scene_signal(const View *v)
+{
+    static uint8_t range[LINES][POINTS];
+    static uint32_t drawn, born, newest;
+    if (v->ms != drawn) {                              /* once a frame */
+        drawn = v->ms;
+        if (v->ms - born > LINE_MS * LINES) born = v->ms;
+        while (v->ms - born >= LINE_MS) {
+            born += LINE_MS;
+            uint8_t *line = range[++newest % LINES];
+            for (int32_t i = 0; i < POINTS; i++) {
+                int32_t sum = (int32_t)(scatter(newest * 61u + (uint32_t)i) & 7u) * (24 + (int32_t)v->level) / 90;
+                for (int32_t k = 0; k < 27; k++) {
+                    int32_t far = i - 4 - k * 2, tall = v->keys >> k & 1u ? 78 + v->touch / 2 : v->chord >> k & 1u ? 24 : 0;
+                    if (tall && far * far < 16) sum += tall * (16 - far * far) / 16 * (12 + (int32_t)(scatter(newest + (uint32_t)(k * 9)) & 7u)) / 16;
+                }
+                line[i] = (uint8_t)clampi(sum, 0, 235);
+            }
+        }
+    }
+    for (int32_t y = top; y < top + STRIP; y++) row_fill(y, mix(0x060614, 0x0c0a1c, y));
+    for (uint32_t i = 0; i < 50u; i++) {
+        uint32_t h = scatter(i + 800u);
+        int32_t x = (int32_t)(h % W), y = (int32_t)(h >> 10 & 31u);
+        if (y >= top && y < top + STRIP) add(at(x, y), 0xc0c8ff, 40u + (h >> 20 & 127u), 0);
+    }
+    int32_t part = (int32_t)((v->ms - born) * 256u / LINE_MS);
+    for (int32_t j = LINES - 2; j >= 0; j--) {         /* from the far side to the near one: each hides what is behind it */
+        const uint8_t *line = range[(newest + LINES * 4u - (uint32_t)j) % LINES];
+        int32_t depth = j * 256 + part, base = 141 - depth * 98 / (LINES * 256), scale = 256 - depth * 150 / (LINES * 256);
+        if (base < top - 1 || base - 236 * scale / 640 > top + STRIP) continue;
+        int32_t in = (W - W * scale * 3 / 4 / 256 - W / 4) / 2, before = -1, fresh = j < 3 ? 256 - depth / 3 : 0;
+        Col c = mix(mix(0xf4f0ff, 0x5848c0, depth / 22), 0xff70b0, fresh);
+        for (int32_t x = in; x < W - in; x++) {
+            int32_t at60 = (x - in) * (POINTS - 1) * 256 / (W - 2 * in), i = at60 >> 8, f = at60 & 255;
+            int32_t y = base - (line[i] * (256 - f) + line[i + 1] * f) / 256 * scale / 640;
+            if (before < 0) before = y;
+            int32_t high = y < before ? y : before, low = y < before ? before : y;
+            box(x, y + 1, 1, base - y, 0x080814);
+            box(x, high, 1, low - high + 1, c);
+            before = y;
+        }
+    }
+}
+
 /* ---- the camera: enlarge part of the picture, whole pixels only */
 static void enlarge(const View *v)
 {
@@ -1212,16 +1380,16 @@ static void scanner(const View *v)
 /* ---- the film: what plays when nobody does */
 typedef struct { uint8_t scene, zoom, x0, y0, x1, y1, seconds, scan; } Shot;
 static const Shot FILM[] = {
-    {FLIGHT,   1,   0,  0,   0,  0, 13, 0}, {AURORA,   1,   0,  0,   0,  0, 13, 0},
+    {FLIGHT,   1,   0,  0,   0,  0, 13, 0}, {WINDOW,   1,   0,  0,   0,  0, 11, 0}, {AURORA,   1,   0,  0,   0,  0, 10, 0},
     {RUNNERS,  1,   0,  0,   0,  0, 12, 0}, {SUNSET,   1,   0,  0,   0,  0, 16, 0}, {TEMPLE,   2, 100, 30,   0, 40, 10, 0},
-    {PIANO,    1,   0,  0, 220, 53, 12, 1},
+    {PIANO,    1,   0,  0, 220, 53, 12, 1}, {SIGNAL,   1,   0,  0,   0,  0, 13, 0},
     {PLANET,   1,   0,  0,   0,  0, 13, 0}, {STREET,   2,   0, 66,   0, 66,  9, 0},
     {SHIP,     1,   0,  0,   0,  0, 13, 0}, {EYE,      3,  76, 40,  86, 52,  7, 0},
     {AURORA,   2,   0,  6, 110, 60, 11, 0}, {FLIGHT,   2,  40, 20,  80, 40,  8, 0},
     {RUNNERS,  2,  20, 60,  90, 66,  8, 0}, {PYRAMIDS, 2, 104, 58,  24, 10, 10, 0},
     {PLANET,   2, 110, 10,  10, 50, 11, 0}, {CITY,     2,   8, 24, 104, 36,  8, 0},
     {SHIP,     2,  70, 60,  60, 12, 10, 0}, {ROOF,     2,  40, 60,  70,  6,  8, 0},
-    {PIANO,    2, 116, 30,   0, 44, 10, 0}, {ROOM,     2,  20, 10,  60, 56,  9, 0},
+    {PIANO,    2, 116, 30,   0, 44, 10, 0}, {ROOM,     2,  20, 10,  60, 56,  9, 0}, {WINDOW,   2,  20, 10, 100, 60,  9, 0},
     {TEMPLE,   1,   0,  0,   0,  0, 10, 0},
 };
 enum { SHOTS = sizeof FILM / sizeof FILM[0] };
@@ -1261,17 +1429,36 @@ static int film_shot(View *v, uint32_t shot)
     return 1;
 }
 
+/* TONE is the light of the picture, and a large HALL fills it with mist. */
+static void grade(const View *v)
+{
+    int32_t gain = !v->tone ? 256 : v->tone < 54 ? 256 - (54 - v->tone) * 5 / 2 : 256 + (v->tone - 54) * 11 / 4;
+    int32_t mist = v->hall > 72 ? (v->hall - 72) * 4 : 0;
+    if (gain != 256) for (uint16_t *p = cv_px, *end = cv_px + W * STRIP; p < end; p++) {
+        uint32_t c = swap16(*p), r = (c >> 11) * (uint32_t)gain >> 8, g = (c >> 5 & 63u) * (uint32_t)gain >> 8, b = (c & 31u) * (uint32_t)gain >> 8;
+        *p = swap16((r > 31u ? 31u : r) << 11 | (g > 63u ? 63u : g) << 5 | (b > 31u ? 31u : b));
+    }
+    for (int32_t y = top; y < top + STRIP && mist; y++) {
+        int32_t bank = 150 + turn((uint32_t)(y * 61) + v->ms / 5u) / 3 + turn((uint32_t)(y * 137) - v->ms / 7u) / 5;
+        for (int32_t x = 0; x < W; x++) {
+            int32_t t = (bank + turn((uint32_t)(x * 19 + y * 30) + v->ms / 4u) / 4) * mist / 256 * (y + 60) / 190 + DITHER[y & 3][x & 3] - 3;
+            if (t > 0) blend(at(x, y), 0x7c8cac, t);
+        }
+    }
+}
+
 /* ---- one strip */
-enum { TITLE_MS = 2500, FADE = 112 };
+enum { TITLE_MS = 2200, FADE = 112 };
 static void scene_strip(uint32_t strip, const View *v)
 {
     static void (*const SCENE[])(const View *) = {scene_city, scene_eye, scene_street, scene_sunset,
-                                                  scene_roof, scene_room, scene_piano, scene_temple, scene_pyramids, scene_flight, scene_aurora,
-                                                  scene_planet, scene_ship, scene_runners};
+                                                  scene_roof, scene_room, scene_piano, scene_temple, scene_pyramids, scene_aurora,
+                                                  scene_ship, scene_planet, scene_window, scene_signal, scene_flight, scene_runners};
     if (!strip) {
         if (!distance[255]) build_city();
         if (scene_seen != v->scene) {
             scene_seen = v->scene;
+            cuts++;
             for (uint32_t i = 0; i < 6u; i++) spark[i].live = 0;
         }
         /* A note, or now and then nobody at all, sets something off. */
@@ -1296,10 +1483,17 @@ static void scene_strip(uint32_t strip, const View *v)
         top = (int32_t)strip * STRIP;
         SCENE[v->scene](v);
     }
+    if (v->tone | v->hall) grade(v);
+    /* The weather can be seen where the sky is open. The street and the roof have rain of their own. */
+    static const int8_t OPEN[SCENES] = {[CITY] = -12, [TEMPLE] = 24, [PYRAMIDS] = -16, [SHIP] = 30, [FLIGHT] = -22, [SUNSET] = 10};
+    if (v->wet && OPEN[v->scene]) {
+        rain(v->ms, v->wet / 4u, OPEN[v->scene], 0xa8c0e8, 60u + v->wet / 3u);
+        rain(v->ms * 3u / 2u + 5000u, v->wet / 9u, OPEN[v->scene], 0xd0e0f4, 60u + v->wet / 2u);
+    }
     if (v->flash) {                                    /* lightning reaches every room that has a window */
         static const uint8_t REACH[SCENES] = {[CITY] = 150, [EYE] = 50, [STREET] = 120, [SUNSET] = 130, [ROOF] = 170, [ROOM] = 120,
                                               [PIANO] = 60, [TEMPLE] = 60, [PYRAMIDS] = 140, [FLIGHT] = 120, [AURORA] = 90,
-                                              [SHIP] = 140, [RUNNERS] = 60};
+                                              [SHIP] = 140, [RUNNERS] = 60, [WINDOW] = 130};
         int32_t power = v->flash * REACH[v->scene] >> 8;
         for (int32_t y = top; y < top + STRIP; y++) {
             int32_t t = power * (220 - y) / 220;
@@ -1309,7 +1503,7 @@ static void scene_strip(uint32_t strip, const View *v)
     if (v->scan) scanner(v);
     cv_oy = -top;
     if (*v->title && v->since < TITLE_MS) {            /* the title: the picture dims, the letters drift apart */
-        int32_t t = (int32_t)v->since, seen = clampi((t < 1900 ? t - 200 : (int32_t)TITLE_MS - t) / 2, 0, 256);
+        int32_t t = (int32_t)v->since, seen = clampi((t < 1600 ? t - 150 : (int32_t)TITLE_MS - t) / 2, 0, 256);
         int32_t space = 40 + t / 48, x = W * 8 - measure(&TITLE, v->title, space) / 2;
         for (int32_t y = top; y < top + STRIP; y++) {
             int32_t far = y < 66 ? 66 - y : y - 66, dim = (150 - far * 3) * seen >> 8;
@@ -1322,7 +1516,16 @@ static void scene_strip(uint32_t strip, const View *v)
         for (int32_t y = FADE < top ? top : FADE; y < top + STRIP; y++)
             for (int32_t i = 0; i < W; i++)
                 blend(at(i, y), 0, (y - FADE + 1) * 256 / (H - FADE) - (DITHER[y & 3][i & 3] - 3) * 2 * (y < H - 1));
-    if (v->since < 420u)                               /* a new picture opens like a blind */
-        for (int32_t y = top; y < top + STRIP; y++)
-            if ((y & 11) > (int32_t)(v->since / 38u)) row_fill(y, 0);
+    if (v->since < 460u) {                             /* a new picture opens: a blind, an iris, doors, or out of the grain */
+        int32_t t = (int32_t)v->since, wide = t * t / 1400 + t / 60;
+        for (int32_t y = top; y < top + STRIP; y++) {
+            if ((cuts & 3u) == 0u) { if ((y & 11) > t / 38) row_fill(y, 0); continue; }
+            for (int32_t x = 0; x < W; x++) {
+                int32_t dx = x - W / 2, dy = y - H / 2;
+                int shut = (cuts & 3u) == 1u ? dx * dx + dy * dy > wide * wide : (cuts & 3u) == 2u ? (dx < 0 ? -dx : dx) > wide - (int32_t)(y & 3)
+                         : (int32_t)DITHER[y & 3][x & 3] * 32 + (int32_t)(scatter((uint32_t)(y / 4 * 60 + x / 4)) & 255u) > t;
+                if (shut) *at(x, y) = 0;
+            }
+        }
+    }
 }

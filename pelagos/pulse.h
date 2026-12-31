@@ -6,7 +6,7 @@
 typedef struct {
     float wait, length;                                /* frames to the next step; frames in a step */
     uint32_t steps;                                    /* sixteenths since the clock started */
-    uint8_t on, step, bar, page, back, fresh, turn_seen;
+    uint8_t on, step, bar, page, back, fresh, turn_seen, jump_seen;
     uint32_t ticks_seen;
     float env, amp, vel, pan, hz, band, low;           /* the bass voice */
     uint32_t a, b, slow;
@@ -20,6 +20,10 @@ static const uint8_t FIGURE_STEPS[FIGURES][16] = {
     {A|0, R, R, 0,     R, R, O|0, R,     A|0, R, R, 0,     R, R, 2, R},          /* heartbeat */
     {A|0, R, 1, R,     2, R, 3, R,       A|O|0, R, 3, R,   2, R, 1, R},          /* climbing */
     {A|0, R, O|0, O|0, 0, R, O|0, O|0,   A|2, R, O|2, O|2, 1, R, O|1, O|1},      /* gallop */
+    {A|0, R, R, R,     0, R, R, R,       A|0, R, R, R,     0, R, 0, 0},          /* march */
+    {A|0, O|0, 0, O|0, 0, O|0, A|0, O|0, 0, O|0, 0, O|0,   A|0, O|0, 2, O|2},    /* octaves */
+    {A|O|3, R, O|2, R, O|1, R, O|0, R,   A|3, R, 2, R,     1, R, 0, R},          /* falling */
+    {A|0, R, R, O|2,   R, R, O|3, R,     R, O|1, R, R,     O|0, R, R, O|2},      /* drops */
 };
 
 /* The chord's tones stacked inside one octave above a bass note between A1 and G#2. */
@@ -46,6 +50,14 @@ static void chord_now(Chord *c, const Pulse *u, const Player *p)
     for (int i = 0; i < c->count; i++) c->note[i] = (uint8_t)clampi(c->note[i] + p->turns[TRANSPOSE], 0, 127);
 }
 
+static void jump_page(Pulse *u, const Player *p)
+{
+    if (u->jump_seen == p->jump) return;
+    u->jump_seen = p->jump;
+    u->page = p->jump_to;
+    u->bar = 0;
+}
+
 static void turn_page(Pulse *u, const Player *p, uint32_t luck)
 {
     uint32_t n = p->pages;
@@ -63,7 +75,7 @@ static void turn_page(Pulse *u, const Player *p, uint32_t luck)
 /* Move the clock on by STEP frames. Returns 1 when a step begins. */
 static int tick(Pulse *u, const Player *p, uint32_t luck)
 {
-    int go = !p->halted && ((p->arp && p->count) || (p->turning && p->pages));
+    int go = !p->halted && ((p->arp && p->count) || (p->turning && p->pages) || p->timed);
     u->length = p->follow ? p->sixteenth : 44100.0f * 15.0f / (float)p->pulse[TEMPO];
     if (!go) { u->on = 0; return 0; }
     if (!u->on || u->turn_seen != p->turn_serial) {
@@ -75,6 +87,7 @@ static int tick(Pulse *u, const Player *p, uint32_t luck)
         u->bar = u->page = u->back = 0;
         u->ticks_seen = p->ticks - 1u;
     }
+    jump_page(u, p);
     if (p->follow && u->ticks_seen != p->ticks && !u->fresh) {
         /* Another machine's clock, six ticks a step. The main loop hands them over a few
          * milliseconds late and unevenly, so lean towards them; jump only when far away. */
