@@ -136,7 +136,8 @@ the install is complete.
 **If it does not start,** hold **OCT−** while you switch it on, until the screen says PELAGOS USB
 RESCUE. Then install again.
 
-**To go back,** install another firmware the same way, or use M-VAVE's own updater for the original.
+**To go back,** install another firmware the same way. For M-VAVE's original, press **Back to official V15**
+on the [Firmware Hub](https://thefirmwarehub.com/).
 PELAGOS leaves the saved settings of OXIDE and others that share this memory as they are.
 
 Every release has a `SHA256SUMS` file. The package was built and signed by GitHub from this source;
