@@ -98,7 +98,7 @@ To play the book by hand, let it rest, hold **SEQ** and press the lit keys.
 
 ### Scales and chords
 
-![Three screens and the keys: D harmonic minor is chosen and its keys are bright; one finger plays A 7; the screen names the chord](docs/media/scales.png)
+![Holding SEL lights the keys of the scale; a key and KNOB2 choose D harmonic minor; KNOB3 makes every key fit; holding PLAY, one key plays D minor, G minor, A major and Bb major, and the screen names them](docs/media/scales.gif)
 
 **Hold SEL** and the keys show the scale: its tones are bright, and the key note beats. Press any key
 and the scale starts there. **KNOB2** chooses the scale, **KNOB3** the guide:
@@ -218,6 +218,7 @@ With [fm1-emu](https://github.com/joakimeriksson/fm1-emu) built as well:
 ```sh
 python3 tests/emu.py /path/to/fm1-live     # saving, power cuts, the take, the scale, MIDI clock
 sh tests/film.sh /path/to/fm1-live         # the demo video, from the real firmware
+python3 tests/scales.py /path/to/fm1-live  # the short film of scales and chords
 ```
 
 | File | What is in it |
