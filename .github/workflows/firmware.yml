@@ -18,6 +18,6 @@ jobs:
       attestations: write
     with:
       build: ./build_chip.sh
-      test: python3 -m pip install --require-hashes --only-binary=:all: -r tests/requirements.txt && ./tests/run.sh
+      test: 'python3 -m pip install --require-hashes --only-binary=:all: -r tests/requirements.txt && ./tests/run.sh'
       tests-block: true
       packages: out/pelagos.fwsc
